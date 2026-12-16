@@ -458,6 +458,29 @@ class TestBuildDataUrl:
         assert "url" in result
 
     @pytest.mark.asyncio
+    async def test_the_url_names_the_agency_that_owns_the_dataflow(self, mock_client):
+        """Regression: the URL was /data/FLOW/..., so callers could not recover a
+        sub-agency owner (OECD.CFE.EDS, CH1.AHBB) and .Stat Data Explorer links
+        built from it opened empty. The owner comes from the dataflow lookup,
+        whatever agency the caller passed or omitted."""
+        mock_client.resolve_dataflow_agency = AsyncMock(return_value="CH1.AHBB")
+        result = await build_data_url(
+            client=mock_client, dataflow_id="DF_AHBB_BEITRAG", key="A.TO", agency_id="CH1"
+        )
+
+        assert "/data/CH1.AHBB,DF_AHBB_BEITRAG/A.TO?" in result["url"]
+        assert ",latest" not in result["url"]  # stats.swiss rejects a version here
+        assert result["agency_id"] == "CH1.AHBB"
+
+    @pytest.mark.asyncio
+    async def test_an_unresolvable_owner_falls_back_to_the_bare_flow(self, mock_client):
+        """Providers resolve a bare flow; a guessed agency could point at nothing."""
+        mock_client.resolve_dataflow_agency = AsyncMock(side_effect=ValueError("down"))
+        result = await build_data_url(client=mock_client, dataflow_id="TRADE_FOOD", key="A.TO")
+
+        assert "/data/TRADE_FOOD/A.TO?" in result["url"]
+
+    @pytest.mark.asyncio
     async def test_build_url_invalid_dataflow(self, mock_client):
         """Test URL building with invalid dataflow ID."""
         result = await build_data_url(client=mock_client, dataflow_id="123INVALID", key="A.TO")
@@ -1038,16 +1061,14 @@ class TestCompareDataflowDimensions:
 
     @pytest.fixture
     def mock_app_context(self, mock_session_client):
-        """Create a mock AppContext with session state."""
-        session_state = MagicMock()
-        session_state.endpoint_key = "SPC"
-        session_state.default_endpoint_key = "SPC"
-        session_state.client = mock_session_client
-        session_state.get_or_create_client = AsyncMock(return_value=mock_session_client)
+        """Create a mock AppContext whose GatewayState pools mock_session_client."""
+        state = MagicMock()
+        state.default_endpoint_key = "SPC"
+        state.get_or_create_client = AsyncMock(return_value=mock_session_client)
 
         app_ctx = MagicMock()
-        app_ctx.get_session.return_value = session_state
-        app_ctx.get_client.return_value = mock_session_client
+        app_ctx.state = state
+        app_ctx.get_client = AsyncMock(return_value=mock_session_client)
         return app_ctx
 
     def _patch_fetch_constraint_info(self, mock_constraint_a, mock_constraint_b):
@@ -1429,16 +1450,14 @@ class TestEndpointKeyThreading:
         assert client.endpoint_key is None
 
     @pytest.mark.asyncio
-    async def test_session_manager_passes_endpoint_key(self):
-        """SessionManager should seed session with default endpoint key."""
-        from session_manager import SessionManager
+    async def test_gateway_state_passes_endpoint_key(self):
+        """GatewayState pool clients carry the endpoint key they were built for."""
+        from app_context import GatewayState
 
-        manager = SessionManager()
-        session = manager.get_session("test-session")
-        assert session.default_endpoint_key == "SPC"  # Default endpoint
-        client = await session.get_or_create_client(session.default_endpoint_key)
+        state = GatewayState(default_endpoint_key="SPC")
+        client = await state.get_or_create_client(state.default_endpoint_key)
         assert client.endpoint_key == "SPC"
-        await manager.close_all()
+        await state.close()
 
 class TestConstraintStrategies:
     """Test _fetch_constraint_info with different constraint strategies."""

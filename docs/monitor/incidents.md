@@ -4,6 +4,3550 @@ Written by the `monitor-triage` routine. Newest entry first.
 Each scheduled run commits to its own branch and merges into `main`, so this
 file is the canonical record and the routine's memory across runs.
 
+## 2026-12-16T00:43Z - cycle 1727
+
+Previous state for comparison: `last_cycle_id` 1724, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-tq5rjv`, already merged into
+`main` as the current HEAD at commit `bd400ec`). Current cycle 1727,
+`stale: false`, `gateway_up: true`, `drift: []`. Contract `changes` has one
+entry, ABS `encoding:structure_xml`, verdict `ok`: the response's
+`Content-Type` header parameters reordered (`charset` now before `version`
+instead of after), same media type, not a behaviour change. No `broken` or
+`capability_appeared` verdict anywhere in the current contract matrix.
+
+### ILO: healthy -> provider_down -> healthy (403, already resolved)
+
+**Changed:** at the last run, ILO was healthy (cycle 1724). `/api/history`
+for cycles 1724-1727 shows: `1724 healthy -> 1725 provider_down -> 1726
+healthy -> 1727 healthy (current)`. No other endpoint changed status
+across this window.
+
+**Cycle saw (1725):** `gateway metadata: Error: Client error '403
+Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`,
+`gateway data: probe status: error; HTTP 403 from provider.`, `direct
+metadata: HTTP 403`. All three failing checks are 403s, both gateway and
+direct paths.
+
+**Live recheck:** a direct, unauthenticated fetch of
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returned HTTP
+200, and ECB's dataflow listing returned 200 from the same network at the
+same time, so this run's environment has no trouble reaching ILO or other
+providers now. Consistent with cycle 1726/1727 both already reading
+healthy.
+
+**Classification:** `provider_down` (both gateway and direct paths failed
+the same way) -> theirs, nothing to fix in our code.
+
+**History:** this is the same 403 shape seen before at cycle 32 (direct
+data and json, recovered) and as a single contract-level blip at cycle
+1650 (flagged in the prior run's open items as "watch for recurrence").
+Cycle 1725 is a fuller recurrence: this time it took down metadata on both
+paths, not just one contract check, but it recovered within one cycle (2
+hours), same as every prior ILO 403 occurrence.
+
+**Recommended action:** none beyond continuing to watch. Three
+occurrences now (32, 1650, 1725), each isolated and self-recovering within
+a cycle; still looks like ILO briefly rate-limiting or blocking rather
+than a sustained outage. If a 403 run ever spans more than one consecutive
+cycle, that would be a genuine escalation worth acting on.
+
+**Could not determine:** whether cycle 1725's 403 was a rate limit, a WAF
+rule, or a maintenance window on ILO's side. The monitor does not record
+response headers for failed checks, only the status line.
+
+**Housekeeping carried over (not incidents):**
+- The skill's "Network access" allowlist still predates STATEC, NBB and
+  FSO being added as endpoints and does not list their hosts
+  (`lustat.statec.lu`, `nsidisseminate-stat.nbb.be`, FSO's host). Flagged
+  for 22 consecutive runs now, still outstanding.
+- One unmerged routine branch still sits on origin with no PR:
+  `claude/sleepy-dijkstra-1odcgk` (one commit, "ALERT: ECB healthy ->
+  degraded, 503s + 8 contracts broken (cycle 1624)", on top of a commit
+  already in main's history). Still present as of this run. Flagging
+  again for manual cleanup; this routine does not delete branches.
+- ESTAT/STATEC gateway metadata error path still returns a bare `Error: `
+  with no detail (`tools/sdmx_tools.py`, bare `except Exception` returning
+  `str(e)`). Not fixed, not urgent, no current incident.
+- Architectural facts, confirmed stable at cycle 1727: ILO
+  `/availableconstraint/` returns 500 (constraints come via
+  `?references=all`); ECB has no `/availableconstraint/` (404 expected)
+  when healthy; ESTAT has no practical constraint support;
+  ESTAT/IMF/STATSNZ direct-json checks are skipped by design; BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted, silently
+  dropped).
+- STATSNZ `auth:listing` `capability_appeared`, first seen cycle 60, still
+  present at cycle 1727. Not re-reported since no new change.
+- Monitor API limitation (standing): `/api/history` computes status
+  without contracts, so a contract-only degraded state never shows up
+  there, only in `/api/status` and `/api/contracts`; `/api/contracts`
+  only ever returns the latest cycle.
+- ESTAT's `list_dataflows` slow-under-load `gateway_issue` pattern (7
+  occurrences through cycle 1724, most recently 1721 and 1723) did not
+  recur this window: cycles 1725-1727 are all clean on ESTAT. Still worth
+  watching for a trend toward daily recurrence if it resumes.
+
+## 2026-12-15T18:43Z - cycle 1724
+
+Previous state for comparison: `last_cycle_id` 1721, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-nnzlir`, already merged into
+`main` as the current HEAD). Current cycle 1724, `stale: false`,
+`gateway_up: true`, `drift: []`. Contract `changes` is empty; the only
+non-`ok` contract verdict is STATSNZ `auth:listing: capability_appeared`,
+unchanged since cycle 60 and already tracked, not re-reported.
+
+### ESTAT: gateway_issue -> healthy, with one more flap at cycle 1723 in between
+
+**Changed:** at the last run, ESTAT's recorded status was `gateway_issue`
+(cycle 1721). `/api/history` for cycles 1721-1724 shows:
+`1721 gateway_issue -> 1722 healthy -> 1723 gateway_issue -> 1724 healthy`.
+Both `gateway_issue` cycles failed the same check: `gateway metadata: tool
+call list_dataflows timed out after 120.0s`. No other endpoint changed
+status across this window, and no contract changed.
+
+**Cycle saw:** cycle 1723 repeated exactly the cycle 1721 shape (gateway
+`list_dataflows` timeout at 120s; gateway data check, direct metadata and
+direct data all ok). Cycle 1724 (current) is healthy on every check.
+
+**Live recheck:** a direct, unauthenticated fetch of ESTAT's dataflow
+listing (`/dataflow/ESTAT/all/latest?detail=allstubs`) just now returned
+HTTP 200 in 6.8s, confirming the direct path is fast and healthy right
+now, consistent with cycle 1724's reading.
+
+**Classification:** `gateway_issue` both times (direct path ok, gateway
+path failed) -> same known recurring shape as before (cycles 54/55,
+1668-1671, 1676-1677, 1687, 1721, now 1723): ESTAT's bulk dataflow listing
+occasionally exceeds the gateway's 120s call deadline under load on
+Eurostat's side. Not a new code defect.
+
+**History:** 7th occurrence of this pattern total, 2nd within this same
+48-hour window (1721 and 1723). It has recovered both times within one
+cycle (2 hours). Marking as already resolved as of cycle 1724.
+
+**Recommended action:** none beyond what is already tracked. Two
+occurrences inside one 48-hour window is a step up in frequency from the
+prior gap (1687 to 1721 was dozens of cycles); worth watching whether this
+becomes a daily pattern rather than an occasional one. If it starts
+recurring every cycle, raising the gateway's list_dataflows deadline or
+paginating ESTAT's listing becomes worth doing.
+
+**Could not determine:** why cycle 1723 recurred so soon after 1722's
+recovery (whether Eurostat had a sustained slow period spanning both
+1721 and 1723 with a lucky fast window at 1722, or two unrelated slow
+responses). The monitor does not expose per-check latency history far
+enough back to distinguish these from here.
+
+**Housekeeping carried over (not incidents):**
+- This skill's "Network access" allowlist still predates STATEC, NBB and
+  FSO being added as endpoints and does not list their hosts. Flagged for
+  21 consecutive runs now, still outstanding.
+- `claude/sleepy-dijkstra-1odcgk` is still an unmerged routine branch on
+  origin with no open PR (one commit, "ALERT: ECB healthy -> degraded,
+  503s + 8 contracts broken (cycle 1624)", on top of a commit already in
+  `main`'s history). Confirmed still present as of this run. Flagging again
+  for manual cleanup.
+- ESTAT/STATEC gateway metadata error path still returns a bare `Error: `
+  with no detail (`tools/sdmx_tools.py`, bare `except Exception` returning
+  `str(e)`). No current incident; recommend logging `repr(e)` or
+  `type(e).__name__`.
+- Architectural facts, all confirmed stable at cycle 1724: ILO
+  `/availableconstraint/` returns 500 (constraints come via
+  `?references=all`); ECB has no `/availableconstraint/` (404 expected)
+  when healthy; ESTAT has no practical constraint support; ESTAT/IMF/
+  STATSNZ direct-json checks are skipped by design; BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted, silently
+  dropped).
+- Monitor API limitation (standing): `/api/history` computes status
+  without contracts, so a contract-only degraded state never shows up
+  there, only in `/api/status` and `/api/contracts`; `/api/contracts` only
+  ever returns the latest cycle.
+- ILO contract-level 403 blip at cycle 1650 remains a single occurrence
+  through cycle 1724; no recurrence seen this run.
+
+## 2026-12-15T12:44Z - cycle 1721
+
+Previous state for comparison: `last_cycle_id` 1718, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-xiij8k`, already merged into
+`main` as the current HEAD). Current cycle 1721, `stale: false`,
+`gateway_up: true`, `drift: []`. Contract `changes` is empty; no assertion
+is `broken` or `capability_appeared`.
+
+### ESTAT: healthy -> gateway_issue (single cycle, not yet confirmed recovered)
+
+**Changed:** `/api/history` shows ESTAT healthy through cycles 1718-1720,
+then `gateway_issue` at cycle 1721 (started 2026-12-15T10:51:20Z) with
+failing check `gateway metadata: tool call list_dataflows timed out after
+120.0s`. No other endpoint changed status across cycles 1719-1721.
+
+**Cycle saw:** gateway-path `list_dataflows` timed out at 120s after 2
+attempts. Gateway-path data check ok. Direct-path metadata and data both
+ok (200). Direct-path json skipped by design (Eurostat has no SDMx-JSON).
+
+**Live recheck:** a direct, unauthenticated fetch of ESTAT's full dataflow
+listing (`/dataflow/ESTAT?references=none`) just now returned HTTP 200 but
+took 35s and is ~39.7 MB, confirming the direct path is slow but working,
+not down.
+
+**Classification:** `gateway_issue` (direct path OK, gateway path failed)
+-> on its face ours, but this is the same known recurring shape (cycles
+54/55, 1668-1671, 1676-1677, 1687, now 1721): ESTAT's bulk dataflow listing
+is large enough that it occasionally exceeds the gateway's 120s call
+deadline. Not a new code defect.
+
+**History:** 6th occurrence of this pattern. Still unresolved as of this
+run; the next cycle (due ~2026-12-15T12:51Z) had not started when this run
+finished, so recovery is not yet confirmed.
+
+**Recommended action:** none beyond what is already tracked. If this
+pattern starts recurring every cycle rather than intermittently, it is
+worth raising the gateway's list_dataflows deadline or adding pagination
+for ESTAT specifically.
+
+**Could not determine:** whether cycle 1722 recovers; the next run should
+check `/api/history` for cycle 1722's ESTAT status even though this run's
+own before/after comparison will already have moved past it.
+
+**Housekeeping carried over (not incidents):**
+- This skill's "Network access" allowlist still predates STATEC, NBB and
+  FSO being added as endpoints and does not list their hosts. Flagged for
+  20 consecutive runs now, still outstanding.
+- `claude/sleepy-dijkstra-1odcgk` is still an unmerged routine branch on
+  origin with no open PR (one commit, "ALERT: ECB healthy -> degraded,
+  503s + 8 contracts broken (cycle 1624)", on top of a commit already in
+  `main`'s history). Confirmed still present as of this run. Flagging again
+  for manual cleanup.
+- ESTAT/STATEC gateway metadata error path still returns a bare `Error: `
+  with no detail (`tools/sdmx_tools.py`, bare `except Exception` returning
+  `str(e)`). Not fixed, not urgent, no current incident.
+- Architectural facts confirmed stable at cycle 1721: ILO
+  `/availableconstraint/` 500, ECB `/availableconstraint/` 404 when
+  healthy, ESTAT no practical constraint support, ESTAT/IMF/STATSNZ
+  direct-json checks skipped by design, BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored`.
+- STATSNZ `auth:listing` `capability_appeared` still present, unchanged
+  since cycle 60. Not re-reported as new.
+
+## 2026-12-12T18:43Z - cycle 1688
+
+Previous state for comparison: `last_cycle_id` 1685, from this routine's own
+prior run (same branch, `claude/sleepy-dijkstra-egd43h`, already merged into
+`main`). Current cycle 1688, `stale: false`, `gateway_up: true`, `drift: []`.
+Contract `changes` has one entry (ILO `encoding:structure_xml`
+charset/version header order flip, verdict `ok`) -> the same long-standing
+cosmetic variance already tracked for ILO, OECD, SBS, STATSNZ, FBOS and ABS,
+not a new finding.
+
+### ESTAT: healthy -> gateway_issue -> healthy (resolved, single cycle)
+
+**Changed:** `/api/history` shows ESTAT healthy through cycle 1686, then
+`gateway_issue` at cycle 1687 (started 2026-12-12T14:51:20Z) with failing
+check `gateway metadata: tool call list_dataflows timed out after 120.0s`,
+then healthy again at cycle 1688. This is between the two runs that compare
+state, so it was invisible to `/api/status` at either run boundary and only
+showed up by scanning the intermediate cycles in `/api/history`.
+
+**Cycle saw:** gateway-path `list_dataflows` timing out at 120s; direct path
+not reported as failing in the history row for that cycle.
+
+**Live recheck:** a direct, unauthenticated fetch of ESTAT's full dataflow
+listing (`/dataflow/ESTAT/all/latest?references=none`) just now returned
+HTTP 200 but took 34s and is ~39 MB. Other providers (SPC) answered
+immediately over the same network path, ruling out a network problem on this
+session's side.
+
+**Classification:** `gateway_issue` (direct path implied healthy, gateway
+path failed) -> on its face ours, but this is the same known shape as prior
+occurrences: ESTAT's bulk dataflow listing is large enough that it
+occasionally exceeds the gateway's call deadline under load, not a code
+defect. Recommend no action beyond what is already tracked.
+
+**History:** chronic, not new. This is the 5th recorded occurrence of this
+exact pattern (cycles 54/55, 1668-1671, 1676-1677, now 1687), each a single
+cycle that clears on its own. Flapping, but with a stable, understood shape
+each time.
+
+**Recommended action:** none beyond continuing to watch. Reported here per
+the "report flapping once, marked as resolved" rule, since it happened
+between run boundaries and would otherwise never appear in the record.
+
+**Could not determine:** what made the gateway-side call slower than the
+34s this live recheck observed (load on ESTAT's end, gateway contention, or
+both); the monitor does not log gateway-side request size separately from
+wall-clock duration.
+
+## 2026-12-12T00:42Z - cycle 1679
+
+Previous state for comparison: `last_cycle_id` 1676, from this routine's own
+prior run (same branch, already merged into `main`). Current cycle 1679,
+`stale: false`, `gateway_up: true`, `drift: []`. Contract `changes` has one
+entry (ILO `encoding:structure_xml` charset/version header order flip,
+verdict `ok`) -> the same long-standing cosmetic variance already tracked for
+ILO, OECD, SBS, STATSNZ, FBOS and ABS, not a new finding.
+
+### STATEC: provider_down -> healthy (resolved, 22-hour outage)
+
+**Changed:** STATEC recovered. History shows `provider_down` unbroken from
+cycle 1667 (started 2026-12-10T22:51:20Z) through cycle 1677
+(2026-12-11T18:51:20Z) -> 11 consecutive cycles, 22 hours -> then `healthy`
+at cycle 1678 (2026-12-11T20:51:20Z) and still healthy at 1679. Same failure
+shape throughout: gateway metadata `Error:` (empty message, the known
+bare-except bug), gateway data transport error, and ConnectTimeout on all
+three direct checks.
+
+**Live recheck:** this session's network allowlist still does not include
+`lustat.statec.lu` (same gap flagged in prior runs' housekeeping item), so a
+direct recheck from here is not possible. The monitor's own two consecutive
+healthy cycles (1678, 1679), observed from its own network, are independent
+evidence of recovery and are not affected by this session's allowlist gap.
+
+**Classification:** was `provider_down` (metadata failed on both gateway and
+direct paths) -> theirs, not ours. Now `healthy`. No code action needed; this
+was a real, extended provider-side outage, now over.
+
+**History:** chronic empty-`Error:` message on STATEC's gateway metadata
+check (the generic bare-except bug in `tools/sdmx_tools.py`, also seen on
+ESTAT) ran for the full 11-cycle outage; closed along with the rest since the
+check now passes. Flagging the underlying bug is carried forward below.
+
+**Recommended action:** none for the outage itself, it is resolved. Keep the
+`lustat.statec.lu` allowlist gap and the empty-`Error:` bug on the open-items
+list.
+
+**Could not determine:** the cause of STATEC's own 22-hour outage (DNS,
+provider deploy, infrastructure change on their side); nothing in the
+monitor's data narrows that further, and this session cannot reach the host
+directly to probe.
+
+### ESTAT: gateway_issue -> healthy (resolved)
+
+**Changed:** ESTAT's `list_dataflows` timeout episode, already open at cycle
+1676, continued one more cycle (1677, 2026-12-11T18:51:20Z) and then cleared:
+healthy at 1678 and 1679. Total this episode: cycles 1676-1677 (2 cycles),
+shorter than the earlier 1668-1671 episode (4 cycles).
+
+**Cycle saw (1677):** `gateway metadata: tool call list_dataflows timed out
+after 120.0s`; all other checks passing.
+
+**Live recheck:** fetched Eurostat's dataflow listing directly just now
+(`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?detail=allstubs`):
+HTTP 200 in 7.0s, comfortably inside the 120s budget.
+
+**Classification:** same known recurring pattern as cycles 54, 55, 1668-1671
+and 1676 -> ESTAT's full dataflow listing occasionally crosses our own call
+deadline under load. Our deadline firing as designed, not a gateway bug and
+not provider downtime.
+
+**History:** now closed again. Fourth distinct episode of this pattern on
+record (54/55, 1668-1671, 1676-1677 continuing the open item from last run).
+Durations so far: 2, 4, 2 cycles. No escalation needed; this remains a known,
+self-resolving pattern.
+
+**Could not determine:** nothing outstanding; the live recheck confirms the
+provider's current behaviour matches the monitor's healthy read.
+
+
+## 2026-12-11T18:43Z - cycle 1676
+
+Previous state for comparison: `last_cycle_id` 1673, from this routine's own
+prior run (same branch, `claude/sleepy-dijkstra-au2czh`, already merged into
+`main`). Current cycle 1676, `stale: false`, `gateway_up: true`, `drift: []`.
+No contract changes (`changes: []`, no `broken` or `capability_appeared`
+verdicts in the matrix).
+
+### ESTAT: healthy -> gateway_issue
+
+**Changed:** ESTAT entered `gateway_issue` again. `/api/history` for
+1667-1676 shows it was healthy at 1672-1675 (the previous occurrence, 1668-1671,
+had already recovered and was reported closed in the 1673 entry), then flipped
+back to `gateway_issue` at 1676. One cycle so far.
+
+**Cycle saw:** `gateway metadata: tool call list_dataflows timed out after
+120.0s`. Gateway data, direct metadata and direct data all passed
+(latencies 831ms, 736ms, 305ms). Direct json is skipped by design (Eurostat
+returns 406 for SDMx-JSON).
+
+**Live recheck:** fetched
+`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none`
+directly just now: HTTP 200 in 18.5s, 21.3 MB payload (one proxy-side transfer
+hiccup on this session's egress, unrelated to Eurostat, full payload still
+received). Well inside the 120s budget, so the live probe did not reproduce
+the timeout, only confirms the provider is reachable and the listing is on
+the slow-but-working side of its usual range.
+
+**Classification:** `gateway_issue` by the monitor's own label, but this is
+the same known recurring failure mode as the 1668-1671 and the earlier
+cycles-54/55 occurrences: ESTAT's full dataflow listing is large enough that
+it intermittently crosses our own call deadline under load. Our deadline
+firing as designed against a slow provider response, not a gateway bug, and
+not evidence the provider is down. STATEC is also failing this cycle (see
+below) but on a different, unrelated, already-chronic shape, so this does not
+read as a network-wide problem on the monitor's or this routine's side.
+
+**History:** not new as a pattern; new as an occurrence. Recurs after 4 clean
+cycles (1672-1675) since the last episode closed.
+
+**Recommended action:** none yet. Watch whether this holds past a few
+cycles; a streak longer than the 4-cycle 1668-1671 episode, or one that stops
+recovering, would be worth a closer look (narrower default query or a longer
+budget for ESTAT list_dataflows).
+
+**Could not determine:** whether this single cycle will resolve on its own
+like every prior occurrence, or is the start of a longer streak; the
+gateway's own `list_dataflows` call could not be live-rechecked (the gateway
+host is not in this session's network allowlist), only a direct call shaped
+like it.
+
+### STATEC: still `provider_down`, no change this run
+
+Not a status change (continues unbroken from cycle 1667, confirmed previously
+alerted at 1667 and carried at 1673), so not separately notify-worthy, but the
+duration keeps growing: now 10 consecutive cycles through 1676, about 20
+hours. Same five checks failing each cycle (gateway metadata empty `Error:`,
+gateway data transport error, direct metadata/data/json all `ConnectTimeout`).
+Live recheck from this session is still blocked by this environment's own
+network allowlist (`lustat.statec.lu` not included, confirmed again this run
+with a `403 host_not_allowed` from the agent proxy); the monitor's own
+`ConnectTimeout`s are independent evidence from its own network. ESTAT
+answered normally from this session this run (see above), so there is no sign
+of a network-wide problem on this routine's side. This is now a long-running
+real outage (20h+); escalate if it is not already tracked with the provider.
+
+### Unchanged open items
+
+- Housekeeping (recommended, not an incident): this skill's documented
+  "Network access" allowlist still predates STATEC, NBB and FSO and does not
+  list their hosts (`lustat.statec.lu`, `nsidisseminate-stat.nbb.be`, and
+  FSO's host). Flagged for five consecutive runs now, still outstanding.
+- Housekeeping (not an incident): `claude/sleepy-dijkstra-1odcgk` is still an
+  unmerged routine branch on origin with no open PR (one commit, `ALERT: ECB
+  healthy -> degraded, 503s + 8 contracts broken (cycle 1624)`, on top of a
+  commit already in `main`'s history). Still present; flagging again for
+  manual cleanup.
+- All other long-running architectural facts and closed flapping episodes
+  from the 1673 entry remain unchanged this cycle (ILO constraint-support
+  quirks, BIS/ILO/IMF `references:contentconstraint` `ignored`, the various
+  closed ILO 403 shapes, the closed ECB burst pattern, STATSNZ
+  `auth:listing` `capability_appeared`, the monitor's own `/api/history`
+  contracts gap). Not re-detailed here since nothing changed on any of them.
+
+## 2026-12-11T12:43Z - cycle 1673
+
+Previous state for comparison: `last_cycle_id` 1670, from this routine's own
+prior run (same branch, `claude/sleepy-dijkstra-xc1g05`, already merged into
+`main`). Current cycle 1673, `stale: false`, `gateway_up: true`, `drift: []`.
+
+### ESTAT: gateway_issue -> healthy, resolved
+
+**Changed:** ESTAT recovered. At the last run (cycle 1670) it had just entered
+`gateway_issue`. `/api/history` for 1664-1673 shows it held `gateway_issue`
+through cycles 1668, 1669, 1670 and 1671 (4 consecutive cycles, about 8 hours),
+then returned to `healthy` at 1672 and stayed healthy at 1673.
+
+**Cycle saw:** all ESTAT checks passing at both 1672 and 1673, no `failing`
+entries.
+
+**Live recheck:** a broad direct call shaped like `list_dataflows`
+(`GET /dataflow/ESTAT/all/latest?references=none`) from this session returned
+200 in 31.8s, comfortably inside budget. Consistent with the documented
+"`list_dataflows` is slow under load, not down" pattern (cycles 54, 55), but
+this occurrence ran longer (4 cycles / ~8h) than those quick blips.
+
+**Classification:** was `gateway_issue` (our side, per `monitor/derive.py`:
+direct path fine, gateway path failing); now `healthy`. No code change
+required; this reads as Eurostat-side load that has since eased.
+
+**History:** new as of cycle 1668, closed by cycle 1672. Not currently
+flapping.
+
+**Recommended action:** none. Treat as a resolved, somewhat extended instance
+of the known slow-`list_dataflows` pattern. Re-open if it recurs and holds
+past ~10 hours, which would point to a narrower default query or a longer
+budget for ESTAT.
+
+**Could not determine:** whether the 8-hour duration reflects sustained
+Eurostat-side load or a coincidence of two back-to-back slow cycles; the
+gateway's own `list_dataflows` call could not be live-rechecked (the gateway
+host is not in this session's network allowlist).
+
+### STATEC: still `provider_down`, no change this run
+
+Not a status change (continues unbroken from cycle 1667, confirmed previously
+alerted), so not separately notify-worthy, but recording the continuing
+duration: 7 consecutive cycles through 1673, about 14 hours. Same five checks
+failing each cycle (gateway metadata empty `Error:`, gateway data transport
+error, direct metadata/data/json all `ConnectTimeout`). Live recheck from this
+session is still blocked by this environment's own network allowlist
+(`lustat.statec.lu` not included); the monitor's own `ConnectTimeout`s are
+independent evidence from its own network. ESTAT answered normally from this
+session this run, so there is no sign of a network-wide problem on this
+routine's side.
+
+### Unchanged open items
+
+- STATSNZ `auth:listing` `capability_appeared` confirmed present again at
+  cycle 1673. Long-standing, not re-alerted.
+- ILO and OECD `encoding:structure_xml` charset/version header-order flip at
+  cycle 1673, verdict `ok` throughout. Known cosmetic pattern, not an
+  incident.
+- Housekeeping, still outstanding: `.claude/skills/monitor-triage/SKILL.md`'s
+  network allowlist still does not list STATEC, NBB or FSO's hosts.
+- Housekeeping, still outstanding: unmerged branch `claude/sleepy-dijkstra-1odcgk`
+  still sits on origin with no PR.
+
+## 2026-12-11T06:45Z - cycle 1670
+
+Previous state for comparison: `last_cycle_id` 1667, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-xwunbd`, same branch this run
+continues on). Current cycle 1670, `stale: false`, `gateway_up: true`,
+`drift: []`. `/api/history` for cycles 1667-1670 shows every endpoint except
+ESTAT and STATEC unchanged (`healthy`) throughout, and no entry in
+`/api/contracts` `changes`.
+
+### ESTAT: healthy -> gateway_issue, gateway `list_dataflows` timing out at 120s
+
+**Changed:** ESTAT healthy -> gateway_issue, new as of cycle 1668 (healthy for
+every one of the preceding 7 cycles in the 48-hour window, 1660-1667), still
+failing at 1668, 1669 and 1670 (3 consecutive cycles, about 6 hours).
+
+**Cycle saw:** only the gateway metadata check (`list_dataflows`) fails, with
+2 attempts consuming the full 120s budget each cycle
+(`tool call list_dataflows timed out after 120.0s`). Every other ESTAT check
+this cycle passes and passes fast: gateway data 785ms, direct metadata 789ms,
+direct data 307ms (direct json stays skipped by design, Eurostat returns 406
+for SDMx-JSON).
+
+**Live recheck:** direct metadata path, mirroring the monitor's own direct
+check (`GET /dataflow/ESTAT/nama_10_gdp`), reachable and fast from this
+session. A broader direct call closer to what `list_dataflows` fetches
+(`GET /dataflow/ESTAT/all/latest?references=none`) took 31.7s but returned
+200, confirming Eurostat itself is reachable and slow, not down. The gateway
+tool call itself could not be live-rechecked: `sdmx-mcp-gateway-production.up.railway.app`
+is not in this session's network allowlist (403 from the local proxy, not from
+the provider or the gateway), and it is not on the skill's documented host
+list either, so this is expected, not a gap to fix.
+
+**Classification:** `gateway_issue` per `monitor/derive.py` (direct path OK,
+gateway path failing), which the status vocabulary marks as ours to fix. In
+substance this looks like the already-documented pattern ("ESTAT:
+`list_dataflows` times out under load, then recovers, the call deadline
+firing as designed"), not a new bug: the direct single-dataflow check is
+lightweight, but `list_dataflows` fetches and parses ESTAT's full dataflow
+catalog, which this recheck shows takes 30s+ even for a narrower query under
+today's load. What is new is the duration: the documented occurrences (cycles
+54, 55) were quick, self-clearing blips; this one has now held for 3
+consecutive cycles (~6 hours) without recovering, which is why it is reported
+even though the mechanism is known.
+
+**History:** new as of cycle 1668; no prior ESTAT `gateway_issue` occurrence
+in the 48-hour window before that.
+
+**Recommended action:** watch the next cycle. If it clears on its own this
+stays the known load-driven timeout; if it holds past another cycle or two
+(roughly 10+ hours total), that would be new chronicity worth a closer look at
+whether `list_dataflows` for ESTAT needs a longer budget or a narrower default
+query, since the provider itself answers in well under the 120s ceiling for
+every check that doesn't ask it for the whole catalog.
+
+**Could not determine:** whether the gateway's `list_dataflows` call to ESTAT
+is actually stalled near 120s or failing faster and being retried into that
+total; the monitor only reports the outer timeout, and this session cannot
+reach the gateway to time the call directly.
+
+### STATEC: provider_down continues, now 4 consecutive cycles (~8 hours)
+
+**Changed:** none since the last run. STATEC was already `provider_down` at
+`last_cycle_id` 1667 and remains `provider_down` at 1670 (also 1668, 1669);
+same five failing checks each cycle (gateway metadata empty `Error: `, gateway
+data "Network or transport error", direct metadata/data/json all
+`ConnectTimeout`). Not re-alerted on its own; included here because the prior
+run's open item asked to watch it and it has now gone from a single cycle to
+a sustained 4-cycle outage.
+
+**Live recheck:** still could not attempt; `lustat.statec.lu` remains outside
+this session's network allowlist (403 from the local proxy, not the
+provider). The monitor's own `ConnectTimeout`s come from its own network, not
+this session's, so they remain real evidence of a provider-side (or
+provider-network) problem, independent of this session's inability to probe
+it. ECB and ESTAT both answered normally from this session during this run,
+so there is no sign of a network-wide problem on this routine's side either.
+
+**Classification:** `provider_down` (both gateway and direct paths failing),
+theirs, not ours.
+
+**History:** chronic as of this run: first seen at cycle 1667, unbroken
+through 1670. Per the prior run's open item, 4 consecutive cycles is now a
+real outage rather than a single-cycle blip.
+
+**Recommended action:** keep watching; nothing to fix in our code. Consider
+adding `lustat.statec.lu` to the skill's documented network allowlist so a
+future run can live-recheck STATEC directly (same housekeeping item noted
+last run, still outstanding).
+
+**Could not determine:** STATEC's current reachability from this session
+directly; only the monitor's own (consistent, multi-cycle) failure is
+available as evidence.
+
+## 2026-12-11T00:42Z - cycle 1667
+
+Previous state for comparison: `last_cycle_id` 1664, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-84ulih`, same branch this run
+continues on): all 15 endpoints `healthy`.
+Current cycle 1667, `stale: false`, `gateway_up: true`, `drift: []`.
+`/api/history` for cycles 1665-1667 shows every other endpoint `healthy`
+throughout; only STATEC changed, and it changed in this cycle, not an earlier
+one that self-cleared.
+
+### STATEC: healthy -> provider_down, all five core checks failing
+
+**Changed:** STATEC healthy -> provider_down (new as of cycle 1667; healthy for
+every one of the preceding 10 cycles in the 48-hour window, 1657-1666).
+
+**Cycle saw:** all five core checks failed at once: gateway metadata
+`Error: ` (empty message, the known `tools/sdmx_tools.py` bare-except bug
+already tracked for ESTAT, now also seen here); gateway data `probe status:
+error; Network or transport error — provider unreachable`; direct metadata,
+direct data and direct json all `ConnectTimeout:` at the full 30 s budget
+(2 attempts each). All 12 STATEC contract assertions read `skipped` for the
+same reason. `last_success` is recorded as `2026-12-10T20:51:20+00:00`
+(cycle 1666), consistent with a failure that started exactly at 1667.
+
+**Live recheck:** could not attempt. This session's network allowlist does
+not include STATEC's host (`lustat.statec.lu`); a direct request returned
+`403 Forbidden (agent proxy: no rule or network setting allows this host)`
+from the local proxy, not from the provider. General connectivity from this
+session is fine otherwise (ECB and the monitor itself both answered
+normally), so this is a gap in this environment's configuration, not a
+network-wide problem on this routine's side. The skill's documented allowlist
+predates STATEC (and NBB, FSO) being added as endpoints, so it never had
+`lustat.statec.lu`.
+
+**Classification:** `provider_down` per the monitor's own derivation
+(metadata failing on both the gateway and the direct path) — the gateway is
+not implicated; a `ConnectTimeout` on the direct path from Railway's network
+points at the provider being unreachable, not at our code.
+
+**History:** new. STATEC has not appeared in this routine's known-flapping or
+chronic-failure lists before this run.
+
+**Recommended action:** watch the next cycle. If STATEC is still down then,
+treat it as a real provider outage; if it has recovered, record it as a
+single-cycle blip and move on. Separately, add STATEC's, NBB's and FSO's
+hosts to this skill's "Network access" allowlist so a future run can live
+recheck them instead of being blocked by this environment's own list.
+
+**Could not determine:** whether this is a genuine STATEC-side outage, a
+transient network blip on Railway's side, or something STATEC-specific
+(e.g. a maintenance window) — this routine's own network access could not
+confirm or rule out any of these from here this run.
+
+## 2026-12-09T18:43Z - cycle 1651
+
+Previous state for comparison: `last_cycle_id` 1648, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-qruqdf`, same branch this run
+continues on): all 12 endpoints `healthy`.
+Current cycle 1651, `stale: false`, `gateway_up: true`, `drift: []`. All 12
+endpoints read `healthy` right now. `/api/history` shows no status change for
+any endpoint across cycles 1649-1651 (ILO and SBS both show `healthy` with
+empty `failing` for every intervening cycle). `/api/contracts`'s `changes`
+array (which diffs against the immediately preceding cycle, 1650) shows two
+real deltas, both already resolved by the time this run observed them.
+
+### ILO: three contract assertions read 403 at cycle 1650, back to normal at 1651
+
+**Cycle saw:** `auth:listing` was `403`, now `200`; `encoding:structure_xml`
+was `403`, now `application/vnd.sdmx.structure+xml; version=2.1;
+charset=utf-8`; `errors:missing_artefact` was `403`, now `404`. All three
+read `verdict: ok` in the current (1651) snapshot. These are contract-level
+checks, not the core metadata/data/json checks that drive overall endpoint
+status, so ILO's `/api/status` and `/api/history` status stayed `healthy`
+through the whole window; the blip is only visible in the one-cycle `changes`
+diff, which the monitor does not retain beyond the latest cycle.
+
+**Live recheck:** just now, direct requests to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest?detail=allstubs` (200),
+`https://sdmx.ilo.org/rest/dataflow/ILO/NOPE_NOT_REAL/latest` (404), and the
+structure XML content-type on a plain dataflow fetch (`application/vnd.sdmx.
+structure+xml; charset=utf-8; version=2.1`) all confirm ILO is currently
+answering normally. Other endpoints were unaffected in the same window, so
+this was not a network-wide issue on this routine's side.
+
+**Classification:** provider-side, self-cleared within one cycle. This is a
+new occurrence of the contract-level 403 shape last recorded at cycle 1558
+(tracked separately from the core-check-level Cloudflare/WAF 403 pattern,
+whose last occurrence remains cycle 1606). Not a gateway bug: nothing in our
+code is implicated, and the gateway path was never the one affected.
+
+**History:** single-cycle occurrence (1650 only), already resolved by 1651.
+No recurrence pattern established yet; watch for a second occurrence.
+
+**Recommended action:** none. Already resolved, no code change implicated.
+
+**Could not determine:** the exact failure reason behind the 403s (Cloudflare/
+WAF challenge is the standing hypothesis from past occurrences of 403s on
+this provider, but the monitor does not capture response headers/bodies for
+contract checks, so this cannot be confirmed either way for this occurrence).
+
+### SBS: `encoding:structure_xml` header parameter order flip (cosmetic, `ok`)
+
+**Cycle saw:** `was: application/vnd.sdmx.structure+xml; charset=utf-8;
+version=2.1`, `now: application/vnd.sdmx.structure+xml; version=2.1;
+charset=utf-8`. `verdict: ok` both before and after.
+
+**Classification:** cosmetic formatting variance in the provider's
+`Content-Type` header, no functional change. This same flip is already
+documented as harmless for OECD, FBOS and ABS; this is the first time it is
+recorded for SBS specifically. Adding SBS to that known-harmless list.
+
+**Recommended action:** none.
+
+## 2026-12-09T12:43Z - cycle 1648
+
+Previous state for comparison: `last_cycle_id` 1645, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-sjr9bj`, same branch this run
+started from, already up to date with no new state-discovery needed): ECB
+`provider_down`, all other 11 endpoints `healthy`.
+Current cycle 1648, `stale: false`, `gateway_up: true`, `drift: []`. All 12
+endpoints read `healthy` right now, but two of them changed status and back
+again in the intervening cycles (1646, 1647), checked via `/api/history`.
+
+### ECB: `provider_down` -> recovered, burst stretched to four bad cycles before clearing
+
+**Cycle saw:** at cycle 1645 (the last state this routine recorded) ECB was
+`provider_down`. The burst continued one cycle further than known at the
+time: cycle 1646 was `degraded` (`direct metadata: HTTP 503`, `direct data:
+HTTP 503`, `direct json: HTTP 503`), making four consecutive non-healthy
+cycles (1643-1646), longer than the three noted as "longest yet" in the
+prior entry. Cycle 1647 came back fully `healthy`, and cycle 1648 (current)
+is also `healthy` with no `broken` or `informational` contracts.
+
+**Live recheck:** direct requests just now to
+`https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` and to
+`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A` both
+returned `200`, confirming the recovery the monitor already shows.
+
+**Classification:** provider-side throughout (`provider_down`/`degraded`
+per the monitor's vocabulary -- direct path failing, nothing in gateway
+code implicated). Now resolved.
+
+**History:** this is the same burst pattern tracked since cycle 1633, now
+closed with four consecutive bad cycles (1643-1646) as its longest run on
+record, up from three (1643-1645) and two (1639-1640) previously. It still
+self-cleared on its own, as every prior occurrence has, just one cycle
+later than before.
+
+**Recommended action:** none required; this closes the open item from the
+prior entry. Keep watching for whether the self-clearing duration keeps
+creeping up -- that trend line (two, then three, then four cycles) is worth
+noticing even though each individual episode resolved.
+
+**Could not determine:** what causes the underlying ECB-side 503s; this
+routine only observes the pattern from outside.
+
+### ESTAT: `healthy` -> `gateway_issue` -> `healthy`, chronic empty-error bug recurred once
+
+**Cycle saw:** cycle 1647 read `gateway_issue` with a single failing check,
+`gateway metadata: Error:` -- the message body is empty after the `Error:`
+prefix. Cycle 1648 (current) is back to `healthy`, no broken contracts.
+
+**Live recheck:** a direct request just now to
+`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`
+returned `200`.
+
+**Classification:** `gateway_issue` per the monitor's vocabulary (direct
+path presumably fine, gateway path failed) -- this is **ours**. It matches
+the chronic bug already on record: `tools/sdmx_tools.py` has a bare
+`except Exception` that returns `str(e)`, which is empty for some
+exception types, so the log line carries no diagnostic content. Last
+confirmed at cycle 1635 (noted as 8 clean cycles since, as of the prior
+entry); this is the first recurrence since, 12 cycles later.
+
+**History:** flapped and resolved within a single run's worth of cycles
+(reported here per this routine's standing rule to report flaps once,
+marked already resolved, rather than discard them).
+
+**Recommended action:** the underlying fix (log `repr(e)` or
+`type(e).__name__` instead of `str(e)` in the bare except in
+`tools/sdmx_tools.py`) is still not applied. Recommend applying it so the
+next occurrence is diagnosable instead of showing an empty message again.
+
+**Could not determine:** which exception type produced the empty message
+at cycle 1647, since the message itself carries no information. This is
+exactly the diagnosability gap the recommended fix would close.
+
+## 2026-12-09T06:43Z - cycle 1645
+
+Previous state for comparison: `last_cycle_id` 1642, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-nzib2h`, same branch this run
+started from, already up to date with no new state-discovery needed): ECB
+`degraded`, ILO `gateway_issue`, all other 10 endpoints `healthy`.
+Current cycle 1645, `stale: false`, `gateway_up: true`, `drift: []`. Two
+endpoints changed status: ECB (an escalation of its ongoing pattern) and
+ILO (recovered). Intermediate cycles 1643 and 1644 were also checked via
+`/api/history`.
+
+### ECB: `degraded` -> `provider_down`, three consecutive bad cycles, longest run yet in this burst pattern
+
+**Cycle saw:** at cycle 1645 both gateway checks failed (`gateway metadata:
+Error: Server error '503 Service Temporarily Unavailable' for url
+'https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest'`; `gateway
+data: probe status: error; HTTP 503 from provider.`) and `direct metadata`
+also failed with `HTTP 503`. `direct data` and `direct json` both passed
+(`200`). `/api/status` reports this as `provider_down`, reason "metadata
+failing on both the gateway and the direct path". 9 of 12 contract checks
+read `broken`/`skipped`/non-`ok` with `observed: 503`
+(`constraint:availableconstraint`, `errors:missing_artefact`,
+`encoding:structure_xml` skipped, and five `references:*` assertions, plus
+`auth:listing` and `dialect:sdmx3` reading `ok`/`503` since those
+assertions tolerate non-200). `/api/contracts` `changes` confirms all of
+these flipped from `200`/`404` at the prior recorded cycle to `503` now.
+
+**History check on the intermediate cycles:** 1643 was `degraded` (`direct
+metadata: HTTP 503`, `direct data: HTTP 503`), 1644 was `degraded` (`direct
+data: HTTP 503`), 1645 is the `provider_down` cycle described above. This
+is three consecutive non-healthy cycles (1643, 1644, 1645), the longest
+unbroken run seen in this burst pattern so far; prior occurrences
+self-cleared within one or two cycles (e.g. 1639-1640 was the previous
+longest, at two).
+
+**Live recheck:** direct requests just now to
+`https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` and to
+`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A` both
+returned `503`, i.e. the burst has **not** self-cleared as of this check,
+unlike every prior occurrence on record. In the same window `SPC`, `IMF`
+and `OECD` all answered normally (`200`/`200`/`200`), so this is not a
+network-wide problem on this routine's side.
+
+**Classification:** `provider_down` per the monitor's vocabulary (metadata
+failing on both gateway and direct paths) -- provider-side, nothing to fix
+in gateway code. The data/json checks still passing at cycle 1645 but
+failing on live recheck minutes later suggests the outage is spreading
+within ECB's own service, not narrowing.
+
+**Recommended action:** keep watching, read-only. Do not call
+`/api/refresh`. This is the first occurrence in the tracked history where
+the burst has not self-cleared by the time of the live recheck; if the next
+scheduled cycle (around 08:01Z) is still down, that would mark a real
+escalation beyond "frequent short self-clearing bursts" and worth treating
+as a sustained ECB outage rather than noise.
+
+**Could not determine:** whether this resolves before the next cycle, or
+whether it marks the start of a longer outage. The open item tracking "ECB
+burst frequency" should be updated to also track burst *duration*, since
+this is the first multi-cycle run on record.
+
+### ILO: `gateway_issue` -> `healthy`, the cycle-1642 recurrence has closed
+
+**Cycle saw:** at cycle 1645 all five core checks passed (gateway metadata,
+gateway data, direct metadata, direct data, direct json all `ok`), and all
+12 contract checks read `ok` except `references:contentconstraint`, which
+reads `ignored` as expected for ILO (accepted but silently dropped, a known
+architectural fact, not an incident).
+
+**Live recheck:** a direct request to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` returned `200` just
+now, consistent with the cycle's own result.
+
+**Classification:** `healthy`. The cycle-1642 "gateway-only 403" shape
+(direct path clean, gateway path 403) did not recur at 1643 or 1644 either,
+so this closes that reopening on the strength of three consecutive clean
+cycles.
+
+**History:** the shape was open after a single occurrence at cycle 1642
+(previously closed after cycle 1594, no recurrence through 1639). It is now
+closed again, having shown no second occurrence within the next three
+cycles. Treat a future recurrence as a fresh single event rather than
+confirmation of a standing pattern, consistent with how the prior run
+reasoned about it.
+
+**Could not determine:** whether the cycle-1642 403 was caused by a
+provider-side rate limit keyed to the gateway's egress IP, since the
+gateway host is outside this routine's network allowlist and its specific
+probe could not be independently re-run.
+
+## 2026-12-09T00:43Z - cycle 1642
+
+Previous state for comparison: `last_cycle_id` 1639, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-sp730k`, same branch this run
+started from): ECB `gateway_issue`, all other 11 endpoints `healthy`.
+Current cycle 1642, `stale: false`, `gateway_up: true`, `drift: []`. Two
+endpoints changed status: ECB (continuing its ongoing pattern) and ILO (a
+recurrence of a previously-closed shape). The intermediate cycles 1640 and
+1641 were also checked via `/api/history`.
+
+### ECB: `gateway_issue` -> `degraded`, contract-only this time, breaking the alternating-cadence theory
+
+**Cycle saw:** at cycle 1642, all five core checks (gateway metadata, gateway
+data, direct metadata, direct data, direct json) passed. 8 of 12 contract
+checks read `broken` or otherwise non-`ok` with `observed: 503`
+(`constraint:availableconstraint`, `errors:missing_artefact`, and six
+`references:*` assertions, plus `auth:listing` and `dialect:sdmx3` reading
+`ok`/`503` since those assertions tolerate non-200). `/api/contracts`
+`changes` confirms all of these flipped from `200`/`404` at the prior cycle
+to `503` now. Because the core checks all passed, `/api/history` shows cycle
+1642 as `healthy` for ECB; only `/api/status` and `/api/contracts` show the
+`degraded` state. This is the standing monitor gap already on record: history
+does not account for contracts.
+
+**Live recheck:** five requests to
+`https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` spaced 2s
+apart all returned `200`, i.e. the burst had already self-cleared by the
+time of this recheck. In the same window `api.imf.org` returned `204` and
+`sdmx.oecd.org` returned `404` (both expected), so no network-wide problem
+on this routine's side.
+
+**Classification:** `degraded`, contract-only. No gateway code bug
+implicated; the contract checks hit the same provider during a transient
+503 burst that the core checks, run at a slightly different moment in the
+same cycle, missed.
+
+**History:** the prior run's open item predicted a strict 4-hour alternating
+cadence (unhealthy at 1633, 1635, 1637, 1639; healthy at 1634, 1636, 1638)
+and expected the next occurrence at ~1641. Actual: 1640 was `degraded`
+(`direct json: HTTP 503`), 1641 was fully `healthy`, and 1642 is the
+occurrence described above. The predicted cycle (1641) was clean and the
+recurrence landed one cycle later (1642) in a lighter shape (contract-only,
+not visible in `/api/history` at all). The alternating-cadence theory from
+the prior run is therefore **not confirmed**; the pattern is better
+described as frequent but irregular bursts of varying severity, all of which
+have self-cleared within the cycle or two that saw them.
+
+**Recommended action:** keep watching, read-only. Do not call
+`/api/refresh`. Drop the "strict 4-hour cadence" framing; keep tracking
+recurrence frequency and severity instead.
+
+**Could not determine:** whether the burst frequency is increasing, holding
+steady, or an artifact of how often contract checks happen to land inside a
+503 window.
+
+### ILO: `healthy` -> `gateway_issue`, recurrence of a shape closed since cycle 1594
+
+**Cycle saw:** at cycle 1642, `gateway data` failed with `probe status:
+error; HTTP 403 from provider.` All other checks (gateway metadata, direct
+metadata, direct data, direct json) passed, and all 12 contract checks read
+`ok`. This is the "gateway-only 403" shape: direct path clean, only the
+gateway's own data probe rejected.
+
+**Live recheck:** three direct requests to
+`https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`
+(the exact URL the gateway's probe uses) all returned `200` just now,
+confirming the provider is not broadly blocking this routine's egress and
+matching the cycle's own direct-path result. The gateway host itself is
+outside this routine's network allowlist, so the gateway's specific probe
+could not be independently re-run from here.
+
+**Classification:** `gateway_issue` per the monitor's vocabulary (direct
+path OK, gateway path failing), which nominally points at "our" side. The
+specific shape, a provider-returned 403 isolated to the gateway's deployed
+egress while the same query succeeds from elsewhere, is historically
+associated with a provider-side WAF/rate-limit keyed to source IP rather
+than a logic bug in the gateway code. No code change is recommended from a
+single occurrence.
+
+**History:** this exact shape (gateway-only 403, direct path clean) was last
+confirmed at cycle 1594, recovered by 1595, and had not recurred through
+1639 (closed in the prior run's open items). It has now recurred once, at
+1642, after 48 clean cycles on this axis. No flapping in the 1640-1641
+window; it appeared and, going by the direct-path recheck, has already
+cleared.
+
+**Recommended action:** keep watching, read-only. Reopen this item and treat
+a second recurrence within the next few cycles as confirmation of a pattern
+rather than a one-off.
+
+**Could not determine:** whether this is one-off provider-side rate-limiting
+of the gateway's IP or an early sign of a gateway-side regression, since the
+gateway's own egress could not be independently probed from this routine's
+network.
+
+## 2026-12-08T18:43Z - cycle 1639
+
+Previous state for comparison: `last_cycle_id` 1636, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-uw0hfq`, merged as #468): ECB
+`degraded`, all other 11 endpoints `healthy`. Current cycle 1639,
+`stale: false`, `gateway_up: true`, `drift: []`. One endpoint changed status;
+all other 11 stayed `healthy` throughout, including in the three intermediate
+cycles (1637, 1638) checked via `/api/history`.
+
+### ECB: `degraded` -> `gateway_issue`, and a new alternating pattern
+
+**Cycle saw:** at cycle 1639, gateway metadata failed twice with `503 Service
+Temporarily Unavailable` from `https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest`.
+Gateway data, direct metadata, direct data and direct json all passed
+(`200`/`ok: true`). 9 of 12 contract checks read `broken` with `observed: 503`
+(`constraint:availableconstraint`, `errors:missing_artefact`, and six of the
+seven `references:*` assertions), all against the same provider endpoint.
+`/api/contracts` `changes` confirms four of those flipped from `200` at the
+prior cycle to `503` now.
+
+**Live recheck:** five requests to
+`https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` spaced 2s
+apart returned `200, 200, 503, 503, 503`, i.e. the provider is still bursting
+503s intermittently right now, matching the cycle's shape. In the same
+window, `api.imf.org` returned `204` and `sdmx.oecd.org` returned `404`
+(both expected, non-error responses), so this is not a network problem on
+this routine's side.
+
+**Classification:** `gateway_issue` per the monitor (direct path OK, gateway
+path failing), but the live recheck shows the *same* provider URL returning
+both `200` and `503` within seconds of each other. This reads as the
+provider intermittently 503-ing under load, with the gateway's single probe
+landing on a bad moment and the monitor's later, separate direct-path checks
+landing on a good one in the same two-minute cycle window, rather than a bug
+in our gateway code. No code change is recommended from this cycle alone.
+
+**History:** pulling `/api/history?hours=48` for ECB from cycle 1630 onward
+shows a new, distinct shape: cycles 1633, 1635, 1637 and 1639 (every other
+2-hour cycle, i.e. every 4 hours exactly) are each unhealthy in some way
+(`provider_down`, `degraded`, `gateway_issue`, `gateway_issue`), with 1634,
+1636 and 1638 fully healthy in between. That is four troubled cycles in a
+row on a strict alternating cadence, where the prior run described the
+troubled cycles as irregularly spaced (2-4h apart, each a different shape).
+The cadence tightening into an exact, repeating 4-hour period is itself new
+information, separate from the fact that each individual episode keeps
+self-clearing.
+
+**Recommended action:** keep watching, read-only. Do not call
+`/api/refresh`. If the next run (expected cycle ~1641 or later) still shows
+ECB touched on cycle 1641 (the next "odd" slot in this new cadence), treat
+the alternating pattern as confirmed rather than coincidental, and consider
+whether ECB's `data-api.ecb.europa.eu` has a periodic maintenance or
+rate-limit window worth asking ECB about.
+
+**Could not determine:** whether the alternating 4-hour cadence is a
+genuine provider-side periodic job (e.g. a cache rebuild or backup window)
+or a coincidence of four samples; two more data points are needed either way.
+
+## 2026-12-08T12:45Z - cycle 1636
+
+Previous state for comparison: `last_cycle_id` 1633, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-uj7q5i`, merged as #467): ECB
+`provider_down`, all other 11 endpoints `healthy`. Current cycle 1636,
+`stale: false`, `gateway_up: true`, `drift: []`, `/api/contracts`
+`changes: []`. One endpoint changed status at the compared cycles; one more
+flapped in an intermediate cycle and had already recovered.
+
+### ECB: `provider_down` -> `degraded` (contract-only 503s, core healthy)
+
+**Cycle saw:** at cycle 1636 all five core checks passed (gateway metadata,
+gateway data, direct metadata, direct data, direct json all `ok: true`,
+`200` where applicable). Separately, 9 of 12 contract-assertion checks read
+`503`: `constraint:availableconstraint`, `errors:missing_artefact`, and all
+seven `references:*` variants. This is the mirror image of cycle 1633, where
+the core checks failed and the contracts read `ok`.
+
+**Live recheck** (2026-12-08T12:44Z, ~43 min after cycle 1636 started)
+against `https://data-api.ecb.europa.eu/service/dataflow/ECB/EXR/latest`:
+first batch of 3 passes came back `200`, `503`, `503`; a second batch of 5
+passes a few seconds later came back `200` five times in a row.
+`availableconstraint` on the same dataflow returned `404`, the expected
+code when ECB is healthy. So the burst is confirmed live and intermittent,
+not a single stale data point: the provider is flipping between `200` and
+`503` on the same URL within seconds. Checked IMF and OECD directly in
+parallel; both answered normally (`200`), so the network this routine runs
+on is fine and the flapping is provider-side.
+
+**Classification:** `degraded` per the monitor's derivation (contract
+checks failing, core checks healthy). Provider-side; nothing to fix in our
+code. The `references:*` assertions could not independently detect
+"ignored" vs "deviates" this cycle because the `references=none` baseline
+request itself hit the same 503s, so their `deviates` verdict reflects the
+503, not a real behaviour change in what ECB returns when it does answer.
+
+**History:** this is the recurrence the previous run flagged as open:
+cycle 1633 (06:01) was a core-outage burst; the intermediate cycle 1635
+(10:01, visible only via `/api/history`, invisible to `/api/status`/
+`/api/contracts` once a newer cycle has run) showed a core-check failure too
+(`direct json: HTTP 503`); this cycle 1636 (12:01) shows a contract-only
+burst. Three troubled cycles across roughly 6 hours, each a slightly
+different shape. That is a shorter recurrence interval than the gap between
+the 1630 and 1633 episodes, so the pattern looks like it is continuing
+rather than closing. Not escalating further this run since every occurrence
+has stayed self-clearing within the same cycle's checks, but the shortening
+interval is worth carrying forward.
+
+**Recommended action:** keep watching; if the next run also shows ECB
+unhealthy on any axis, treat the interval as confirmed-shortening and
+consider that notify-worthy on its own, separate from the status label.
+
+**Could not determine:** whether this is one continuous overload episode
+with varying symptoms or three separate bursts, because `/api/contracts`
+only ever exposes the latest cycle and `/api/history` does not carry
+contract-check results at all (standing monitor bug, confirmed again this
+run).
+
+### ESTAT: `healthy` -> `gateway_issue` (cycle 1635) -> `healthy` (recovered)
+
+**Cycle saw:** at intermediate cycle 1635, `/api/history` records
+`gateway metadata: Error:` (the known chronic bug where a bare
+`except Exception` returns `str(e)`, which is empty for this error class)
+and `gateway data: probe status: error; Network or transport error —
+provider unreachable`. The failing list names only gateway-path checks, and
+the monitor's own classification for that cycle was `gateway_issue`
+(direct path unaffected), which this report adopts rather than
+recomputing. By cycle 1636 ESTAT is back to `healthy` with no failing
+checks.
+
+**Live recheck:** not performed; the monitor's own three-cycles-later view
+(1636) already shows full recovery, and the failure already resolved by
+the time this run started.
+
+**Classification:** `gateway_issue` - ours, not the provider's, per the
+monitor's own label. This is the chronic empty-`Error:` message bug
+(`tools/sdmx_tools.py`, bare `except Exception` returning `str(e)`)
+recurring; last recorded occurrence was cycle 1617, healthy for 18 cycles
+in between.
+
+**History:** second confirmed occurrence of this specific empty-message
+shape since it was first flagged (cycle 1617, then healthy through 1633,
+now cycle 1635). Not flapping in the sense of instability; this looks like
+an intermittent code-level bug that recurs under conditions we have not
+pinned down, given the gap is wide (18 cycles, about 36 hours) each time.
+
+**Recommended action:** still recommend logging `repr(e)` or
+`type(e).__name__` alongside the empty string in that bare-except path, so
+the next occurrence carries a diagnosable message instead of an empty one.
+This has not been done since the previous run flagged it.
+
+**Could not determine:** the root cause of the "Network or transport error"
+on the gateway data probe; no live recheck was possible since it had
+already cleared by the time this run started.
+
+### Other endpoints and housekeeping
+
+All other 9 endpoints (ABS, BIS, FBOS, ILO, IMF, OECD, SBS, SPC, UNICEF)
+stayed `healthy` through every cycle from 1634 to 1636, no flapping. ILO's
+flagged intensification watch (full-outage shape landing 18h apart at
+1621/1630) has not recurred again through 1636. STATSNZ's standing
+`auth:listing` `capability_appeared` is still present, unchanged, not
+re-reported. The previously flagged unmerged branch
+`claude/sleepy-dijkstra-1odcgk` is still unmerged on origin; only one other
+`claude/` branch exists besides this run's own, so no pruning signal yet.
+
+## 2026-12-08T06:43Z - cycle 1633
+
+Previous state for comparison: `last_cycle_id` 1630, from this routine's own
+prior run (branch `claude/sleepy-dijkstra-kch4xc`, merged as #466): ECB
+`degraded`, ILO `provider_down`, all other 10 endpoints `healthy`. Current
+cycle 1633, `stale: false`, `gateway_up: true`, `drift: []`,
+`/api/contracts` `changes: []`. Two endpoints changed status; the other 10
+stayed `healthy` throughout.
+
+### ILO: `provider_down` -> `healthy` (recovered)
+
+**Cycle saw:** `/api/history` shows ILO back to `healthy` with no failing
+checks at cycles 1631, 1632 and 1633. The full all-403 outage recorded at
+cycle 1630 did not recur; it recovered within one cycle, same as the prior
+occurrence at cycle 1621.
+
+**Classification:** recovered. No live recheck needed since the monitor
+itself already shows three consecutive clean cycles.
+
+**History:** this is the fourth occurrence of the full-outage all-403 shape
+(cycles 1486-family pattern, 1621, 1630 now closed). The 1630 occurrence
+landed only ~18 hours after 1621, prompting the previous run to flag
+possible intensification. With no further recurrence through 1633 (one day
+later), there is not yet a clear trend of shortening intervals; treat the
+next occurrence's timing as the deciding data point, as before.
+
+**Recommended action:** none. Keep watching the interval between
+occurrences.
+
+**Could not determine:** nothing outstanding on this axis; closed for now.
+
+### ECB: `degraded` (contract-only) -> `provider_down` (core metadata failure)
+
+**Cycle saw:** a different failure shape from the contract-only episode
+reported at cycle 1630. At cycle 1633, the core checks themselves failed:
+gateway metadata (`Error: Server error '503 Service Temporarily Unavailable'`
+for `dataflow/ECB/all/latest`), gateway data (`probe status: error; HTTP 503
+from provider.`), and direct metadata (`HTTP 503`). Direct data and direct
+json both succeeded (200). All 12 contract assertions read `ok` this cycle,
+so the contract-only degradation from 1630 has cleared on that axis; this is
+a new, separate 503 burst that hit the metadata path specifically.
+
+**Live recheck** (2026-12-08T06:43Z, ~42 min after cycle 1633 started),
+3 passes against `https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest`:
+all three passes returned a clean `200`. Also checked IMF and OECD
+metadata endpoints at the same time to rule out a network-side problem on
+this routine's side: both answered normally (204 and 200 respectively, each
+provider's own expected code), so the network here is fine and the 503 was
+provider-side.
+
+**Classification:** `provider_down` per the monitor's derivation (metadata
+failed on both the gateway and direct path at cycle time). Provider-side;
+nothing to fix in our code. Same general pattern as the 503 bursts seen at
+cycles 1623-1627 and the cycle-1630 contract-only episode, but this is the
+first time in this run's visible window that the burst hit the core
+metadata check itself rather than only the contract-check URL shapes.
+
+**History:** `/api/history` records this as `provider_down` only at cycle
+1633; cycles 1631 and 1632 show `healthy` with no failing checks. This
+routine cannot retrieve `/api/contracts` for a past cycle (the endpoint
+only ever returns the latest cycle), so whether the 1630 contract-only
+episode continued quietly through 1631-1632 before escalating, or fully
+closed and a fresh burst started at 1633, cannot be determined from this
+API. Already-cleared by recheck time, ~42 minutes after the cycle started -
+consistent with the short, intermittent 503 bursts ECB has shown before.
+
+**Recommended action:** no code action. Continue watching; if the next
+run's state file shows another ECB excursion, note whether it recurs on the
+same roughly-weekly-to-daily cadence as the 1620-1630 episodes, which would
+still be within ECB's known pattern, versus a shortening interval, which
+would warrant escalation the way ILO's cycle-1630 recurrence was flagged.
+
+**Could not determine:** whether the 1630 contract-only episode and the
+1633 metadata-failure episode are the same underlying overload continuing
+intermittently, or two distinct bursts with a clean gap between them.
+
+## 2026-12-08T00:45Z - cycle 1630
+
+Previous state for comparison: `last_cycle_id` 1627, all 12 endpoints
+`healthy`, from this routine's own prior run (branch
+`claude/sleepy-dijkstra-06c080`, merged). Current cycle 1630, `stale: false`,
+`gateway_up: true`, `drift: []`. Two endpoints changed; all other 10 stayed
+`healthy` throughout.
+
+### ECB: `healthy` -> `degraded` (contract axis only, cycle 1630)
+
+**Cycle saw:** core checks (metadata/data/json, both gateway and direct
+paths) all passed, so `/api/history` reports ECB `healthy` at 1630 (the
+standing monitor bug already on record). But `/api/contracts` shows 9 of 12
+assertions `broken` at cycle 1630, all returning HTTP 503: `auth:listing`
+(verdict `ok`, it is informational), `constraint:availableconstraint`,
+`errors:missing_artefact`, and all seven `references:*` variants, each
+flipping from its healthy value (200 or 404) straight to 503.
+
+**Live recheck** (2026-12-08T00:45Z, ~44 min after cycle 1630 started),
+3 repeated passes against `https://data-api.ecb.europa.eu/service` using the
+same URL shapes as the contract checks (plain `/dataflow/ECB/EXR/latest`,
+`/availableconstraint/EXR/all/all/all`, a nonexistent-flow lookup, and
+`references=none`/`references=all`): pass 1 was 5/5 clean (200/404/404/200/200,
+matching ECB's documented contract exactly); passes 2 and 3 were 5/5 `503`
+each. So the outage is real and still ongoing at recheck time, just
+intermittent rather than constant.
+
+**Classification:** `degraded`, provider-side transient overload. Same
+shape as the cycle-1623-1627 episode closed in the previous run's entry:
+ECB's own 503 bursts, not a gateway bug.
+
+**History:** new as of cycle 1630 (contract checks were all healthy at the
+most recent prior evaluation per the `changes` was/now pairs); core checks
+have stayed clean straight through, so `/api/history` alone would miss this
+entirely. This is now the second contract-only ECB degradation in four
+cycles' worth of elapsed time (the first closed by 1627), and the second
+instance generally of ECB 503 bursts since cycle 1620.
+
+**Recommended action:** watch the next cycle. The previous ECB episode
+looked recovered after a single clean live recheck and then relapsed for
+two more cycles, so do not close this on today's mixed recheck alone.
+
+**Could not determine:** whether this is a fresh overload episode or the
+tail of intermittent overload that never fully stopped after the 1623-1627
+episode (there was no contract check evidence for cycles 1628-1629 in what
+this routine can see, only the core-check `healthy` history).
+
+### ILO: `healthy` -> `provider_down` (full all-403 outage shape, cycle 1630)
+
+**Cycle saw:** all five core checks failing at once (gateway metadata 403,
+gateway data probe error 403, direct metadata/data/json all 403), plus
+`auth:listing` and 9 more contract assertions `broken`, also all 403. This
+is exactly the "full-outage all-403" shape recorded as chronic for ILO,
+last seen at cycle 1621 (2026-12-07T06:01Z).
+
+**Live recheck** (2026-12-08T00:45Z, ~44 min after cycle 1630 started),
+3 repeated passes against `https://sdmx.ilo.org/rest` covering plain
+dataflow listing (both `all/latest` and the specific flow),
+`references=none`/`references=all`, `/availableconstraint/`, and an
+SDMx-JSON data call: results were inconsistent request to request -
+200, 403, 500, and 400 all appeared on the *same* URL across the three
+passes - but pass 3 was a clean sweep of 403 on every single check,
+reproducing cycle 1630's full-outage shape live. The provider is still
+actively blocking at recheck time, just not uniformly.
+
+**Classification:** `provider_down` (metadata failing on both gateway and
+direct paths); this is the architecturally-known chronic shape, not a
+gateway bug.
+
+**History:** this exact shape previously recurred roughly every 1-5 days
+through late November, then went quiet for 12 days before cycle 1621. This
+occurrence is only **~18 hours** after cycle 1621 (06:01Z Dec 7 to 00:01Z
+Dec 8), a sharply shorter gap than any prior recurrence on record. Per the
+standing note on this pattern, a gap shrinking well below 12 days would
+suggest the blocking is intensifying - this is that signal.
+
+**Recommended action:** treat as chronic-but-worth-watching rather than
+routine; if another occurrence lands within hours-to-a-few-days again (not
+the usual 1-5+ days), escalate from "expected chronic" to "intensifying,
+worth raising with ILO or reconsidering how the gateway treats this
+endpoint."
+
+**Could not determine:** the root cause (WAF/Cloudflare rate limiting is
+the standing hypothesis, not confirmed); whether the shortened gap is a
+one-off coincidence or the start of a new, tighter cadence.
+
+### Ruled out: network-side problem
+
+All other 10 endpoints (ABS, BIS, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF) stayed `healthy` throughout cycle 1630, both in the monitor's own
+checks and unaffected by anything on this routine's side, which rules out a
+network problem on this routine's end for either ECB or ILO above.
+
+### Not reported (no change / architectural)
+
+- OECD `encoding:structure_xml` charset/version header order flip: known
+  cosmetic variance, verdict stayed `ok`.
+- STATSNZ `auth:listing` `capability_appeared`: unchanged since cycle 60,
+  not re-reported.
+- ILO `/availableconstraint/` 500, ESTAT limited constraint support, and the
+  `references:contentconstraint` `ignored` verdicts on BIS/IMF/ILO: all
+  long-standing architectural facts, unchanged.
+
+## 2026-12-07T18:45Z - cycle 1627
+
+**Changed:** ECB `degraded` -> `healthy` on the core-check axis, but the
+contract-check axis was still `broken` as of cycle 1627 and only cleared
+after that. All other 11 endpoints `healthy` throughout. `stale: false`,
+`gateway_up: true`, `drift: []`.
+
+Previous state for comparison came from branch `claude/sleepy-dijkstra-1odcgk`
+(last_cycle_id 1624), since that branch's commit was never merged into `main`
+(no PR exists for it) and this repository's own `main`-derived copy of this
+file and state only reaches cycle 1621. That branch's cycle-1623/1624 entry
+is reproduced and extended below because it never landed on `main`.
+
+### ECB: the 1623 episode was far longer than first assessed
+
+**What the prior (unmerged) run reported:** gateway metadata `503` at cycle
+1623, then direct json `503` plus 8 contract assertions broken at cycle
+1624, with a live recheck ~40 minutes after cycle 1624 showing 5/5 repeat
+direct calls at `200` and the episode called fully recovered.
+
+**What actually happened in between, from `/api/history` (hours=48):**
+
+| cycle | started_at (UTC) | core-check status | failing |
+| --- | --- | --- | --- |
+| 1623 | 10:01 | gateway_issue | gateway metadata 503 |
+| 1624 | 12:01 | degraded | direct json 503 |
+| 1625 | 14:01 | degraded | gateway metadata 503, gateway data probe error 503, direct json 503 |
+| 1626 | 16:01 | degraded | gateway metadata 503, direct json 503 |
+| 1627 | 18:01 | healthy (core checks only) | none |
+
+So the "40-minute recovery" the prior run saw was a lull inside a longer
+episode, not the end of it: ECB kept failing core checks for two more
+cycles (1625, 1626) after that recheck, roughly 4-6 more hours.
+
+**Cycle 1627 itself:** `/api/history` reports this cycle `healthy` because it
+only looks at the five core metadata/data/json checks, which all passed
+(gateway metadata 200-equivalent, gateway data returned an observation,
+direct metadata/data/json all HTTP 200). But `/api/status` and
+`/api/contracts` for the same cycle still show ECB `degraded`, with 9 of 12
+contract assertions `broken`, all returning HTTP 503: `constraint:availableconstraint`,
+`errors:missing_artefact`, and all seven `references:*` variants. This is
+the standing monitor bug already on record: `/api/history` computes status
+without contracts, so a contract-only degraded state is invisible there.
+
+**Live recheck** (2026-12-07T18:45Z, ~44 minutes after cycle 1627 started):
+queried the same URLs the contract checks use, directly against
+`https://data-api.ecb.europa.eu/service`:
+- `/dataflow/ECB/EXR/latest` (plain, core-check equivalent): one 503, then
+  5/5 clean 200s on retry a few seconds later.
+- `/availableconstraint/EXR/all/all/all`: 404 (matches ECB's expected
+  behaviour - no `/availableconstraint/` support), 3/3 consistent.
+- `/dataflow/ECB/NONEXISTENT_XYZ_2026/latest`: 404 (matches expected missing-artefact
+  behaviour), 3/3 consistent.
+- `/dataflow/ECB/EXR/latest?references=none&detail=allstubs` and
+  `?references=all&detail=allstubs`: 200, 3/3 consistent.
+
+All of ECB's behaviour is back to its documented contract. Other providers
+(checked via the monitor's own cycle 1627 results) stayed healthy throughout,
+which rules out a network problem on this routine's side.
+
+**Classification:** provider-side transient overload (matches the prior
+run's classification), just considerably longer-lived than that run could
+see: roughly 8 hours wall clock (10:01 to sometime between 18:02 and 18:45),
+not ~40 minutes.
+
+**History:** this is the same episode the unmerged 1odcgk-branch report
+opened, now closed. It remains the first ECB issue since the narrower
+cycle-1618 contract-only blip, and the first time this many `references:*`
+variants broke together for this long.
+
+**Recommended action:** none right now; fully recovered on live recheck.
+Worth remembering for next time: a single clean live recheck shortly after
+a cycle does not prove an ECB episode has ended, since this one relapsed
+for two more cycles after an apparently clean recheck. Prefer waiting for
+the next cycle's result before closing an ECB degraded episode.
+
+**Could not determine:** the exact minute ECB's provider-side issue
+cleared (only that it was between 18:02Z, when cycle 1627 finished with
+contracts still broken, and 18:45Z, when the live recheck was clean).
+
+## 2026-12-07T06:43Z - cycle 1621
+
+**Changed:** ILO escalated `degraded` -> `provider_down`. ECB recovered
+`degraded` -> `healthy`. All other 10 endpoints `healthy`. `stale: false`,
+`gateway_up: true`, `drift: []`.
+
+### ILO: `degraded` -> `provider_down`
+
+**Cycle saw:** every ILO check failing with `403` at once - gateway metadata
+(`Client error '403 Forbidden'` fetching `/rest/dataflow/ILO/all/latest`),
+gateway data (`probe status: error; HTTP 403 from provider.`), and direct
+metadata, data and json all `HTTP 403`. Contracts confirm the same: 9 of 11
+ILO assertions flipped to `403`/`broken` this cycle, including
+`auth:listing` (`was 200, now 403`) and every `references:*` variant
+(`was 200, now 403`).
+**Live recheck:** ~41 minutes after the cycle, direct `GET
+/rest/dataflow/ILO/all/latest` returned `200`, and a direct data probe
+returned `404` (a normal "no such dataflow" response, not a block). The
+provider side has already cleared. Could not recheck the gateway path
+directly; its hostname is not on this routine's network allowlist. Other
+providers (ECB, OECD) answered normally from here, ruling out a network
+problem on this routine's end.
+**Classification:** provider-side (`provider_down`: metadata failed on both
+gateway and direct paths). Nothing to fix in our code.
+**History:** not new. Scanning 720 hours of `/api/history`, this exact
+all-checks-403 shape (`provider_down` with all five lines failing together)
+recurred roughly every 1-5 days through late November (cycles 1270, 1301,
+1306, 1318, 1330, 1344, 1363, 1390, 1450, 1474), each time clearing within
+one or two cycles. It then went quiet for 12 days (last seen cycle 1474, Nov
+25) while only lighter shapes recurred (the two chronic items already
+tracked in `open_items`: direct-only and gateway-only 403). Cycle 1621 is a
+fresh occurrence of the full-outage shape after that 12-day gap, not a new
+pattern.
+**Recommended action:** none. This matches ILO's known Cloudflare/WAF-shaped
+blocking behaviour and has always self-cleared within a cycle or two. Keep
+tracking recurrences of this specific full-outage shape in case the
+12-day-quiet baseline shifts.
+**Could not determine:** what triggers ILO's WAF to block the monitor's IP
+on this cadence, or why it escalated to the full-outage shape this time
+instead of the lighter shapes seen since cycle 1486.
+
+### ECB: `degraded` -> `healthy` (resolved)
+
+**Cycle saw:** all ECB checks and contract assertions `ok`. The
+`constraint:availableconstraint` / `errors:missing_artefact` 503s and the
+skipped `encoding:structure_xml` reported at cycle 1618 are gone from this
+cycle's `changes` array entirely - ECB has nothing in `changes` now.
+**Live recheck:** not needed; the condition already cleared per the
+monitor's own data and there is no new disagreement to chase.
+**Classification:** provider-side transient, now resolved. Confirms the
+cycle-1618 item was a short-lived 503 blip, not a lasting change to ECB's
+`/availableconstraint/` support.
+**History:** resolved after exactly one cycle (unhealthy only at 1618).
+**Recommended action:** close the cycle-1618 ECB open item. No code change
+needed.
+**Could not determine:** nothing outstanding; this entry closes the open
+item cleanly.
+
+## 2026-12-07T00:44Z - cycle 1618
+
+**Changed:** two endpoints moved from `healthy` to `degraded` at cycle 1618.
+All 10 other endpoints read `healthy`. `stale: false`, `gateway_up: true`,
+`drift: []`.
+
+### ECB: `healthy` -> `degraded` (contract-only; not visible in `/api/history`)
+
+**Cycle saw:** core checks all `ok` (gateway metadata/data, direct
+metadata/data/json all `200`/success). Three contract assertions broke:
+`constraint:availableconstraint` (`was: 404, now: 503`),
+`errors:missing_artefact` (`was: 404, now: 503`), and
+`encoding:structure_xml` fell to `skipped` (`503`, so encoding could not be
+judged). `auth:listing` and `dialect:sdmx3` also returned `503` this cycle
+but both still read verdict `ok` since their expected value tolerates it.
+**Live recheck:** matches, not transient. A direct `curl` just now to
+`/availableconstraint/EXR` got `503`, and `/dataflow/ECB/<nonexistent>/latest`
+(the missing-artefact check's path) also got `503`. The core data path
+(`/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`) still returns `200`.
+**Classification:** provider-side. ECB's core metadata/data paths are fine;
+only a subset of structure-ish sub-resources (`availableconstraint`, and
+whatever lookup backs the missing-artefact check) are answering `503`. This
+is not the gateway's fault - direct and gateway core checks both pass.
+**History:** new as of cycle 1618; ECB was healthy every cycle back through
+at least 1605 (36+ hours). Per the standing monitor bug (recorded below and
+in prior entries), a contract-only `degraded` state like this one never
+appears in `/api/history`'s per-cycle `status`/`failing` fields - only in
+`/api/status` and `/api/contracts`. Confirmed again this run: ECB's
+`/api/history` entries read `healthy`/`[]` straight through 1618.
+**Recommended action:** watch the next few cycles. If `availableconstraint`
+and the missing-artefact check stay on `503` rather than ECB's normal `404`,
+the "ECB does not support `/availableconstraint/`, 404 is expected"
+architectural fact needs updating to `503` as the new normal, or this is a
+transient ECB-side incident - can't yet tell which.
+**Could not determine:** whether this is a transient ECB service hiccup or
+a durable change in what ECB's structure service returns for these two
+specific lookups. Confirmed live only moments after the cycle, so it is not
+a one-shot blip that already cleared.
+
+### ILO: `healthy` -> `degraded`, data checks failing on both paths
+
+**Cycle saw:** `gateway data` failed (`probe status: error; HTTP 403 from
+provider.`); `direct data` failed (`ReadTimeout:`, no HTTP status). Gateway
+metadata, direct metadata, and direct json all `ok`. Contracts matrix shows
+only the long-standing `references:contentconstraint` `ignored` verdict
+(architectural fact, not new). This is a different shape from the prior
+ILO episodes recorded below: those hit the *metadata* check with `403` on
+one path at a time; this one hit *data* on both paths at once, with two
+different error kinds (403 vs timeout).
+**Live recheck:** both have already recovered. A direct `curl` to the exact
+failing URL (`/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`)
+got `200` just now, and a direct metadata recheck also got `200`. The
+`gateway data` path could not be independently rechecked: the deployed
+gateway's own hostname is not on this routine's network allowlist (only the
+monitor and the providers are), so this run can only rely on what the cycle
+and the direct-path recheck show. ECB and ABS direct requests both
+succeeded in the same window, so this routine's own network is not the
+explanation for the ILO timeout.
+**Classification:** provider-side, matching the broad pattern of transient
+ILO blips recorded below (WAF/rate-limit-shaped 403s and timeouts that
+self-clear within one to a few cycles), though the exact failing checks
+(both data paths, one 403 + one timeout) have not been seen in this
+specific combination before.
+**History:** new as of cycle 1618; ILO was healthy every cycle back through
+at least 1605, aside from the unrelated single-cycle 403 at 1606 (already
+closed, recorded below).
+**Recommended action:** none yet; watch for recurrence. If this exact
+data-path shape (403 + timeout together) recurs, it is a new pattern
+distinct from the metadata-only 403 episodes already on file.
+**Could not determine:** whether `gateway data`'s `403` had already cleared
+by the time of this recheck (plausible, since `direct data` had) or is a
+distinct, still-open gateway-side symptom; this routine has no network path
+to the deployed gateway to check directly.
+
+### Also noted: ESTAT flapped and recovered between runs (cycle 1617)
+
+Not visible at cycle 1618 (ESTAT reads `healthy` there), but `/api/history`
+shows ESTAT went `healthy` -> `gateway_issue` -> `healthy` at cycle 1617,
+with `gateway metadata: Error:` as the only failing check - the chronic
+empty-message bug in `tools/sdmx_tools.py`'s bare `except Exception:
+str(e)` (recorded as closed, "no recurrence through 1615" in the prior
+state). This is a fresh recurrence of that already-known bug, now resolved
+again by 1618. The underlying code is still unfixed; the empty error
+message still means a real cause can't be read off this log. Reported once,
+already resolved, per the flapping rule.
+**Could not determine:** what the actual underlying exception was at
+cycle 1617, since the gateway's own bug discards that message before it
+reaches the monitor.
+
+## 2026-12-06T06:42Z - cycle 1609
+
+**Changed:** ILO `degraded` -> `healthy`. This closes the cycle-1606 episode
+recorded below: direct metadata recovered from `HTTP 403` to `200`, and all
+six ILO contract rows that had flipped to `broken` (`constraint:availableconstraint`,
+`references:all/contentconstraint/descendants/parents/parentsandsiblings`)
+read `ok` again. All 12 endpoints read `healthy` at cycle 1609. `stale:
+false`, `gateway_up: true`, `drift: []`.
+
+**Cycle saw:** history shows ILO back to `healthy` by cycle 1607, and
+`healthy` through 1608 and 1609 (three consecutive clean cycles since the
+1606 episode). The current contracts matrix confirms every ILO assertion
+reads `ok` (the `availableconstraint` `500` and the `contentconstraint`
+`ignored` verdict are the long-standing architectural facts, not faults).
+**Live recheck:** not needed; three cycles of history plus the current
+contracts snapshot already agree ILO is clean.
+**Classification:** provider-side recovery, matching the pattern noted in
+the prior entry (self-clears within one to a few cycles).
+**History:** recovered as of cycle 1607; this is the third consecutive
+healthy cycle for ILO.
+**Recommended action:** none; close this occurrence. Continue treating any
+future fresh 403 on this shape as news per the standing pattern.
+**Could not determine:** nothing outstanding; both the gateway and direct
+paths, and the core checks and contracts, agree ILO is healthy.
+
+The only other change this cycle was the already-known, harmless
+`encoding:structure_xml` charset/version header-order flip on OECD
+(verdict stays `ok`), and the already-open, unchanged STATSNZ
+`auth:listing` `capability_appeared` (first seen cycle 60, still present,
+not re-reported since nothing about it changed).
+
+## 2026-12-06T00:42Z - cycle 1606
+
+**Changed:** ILO `healthy` -> `degraded`. Direct metadata check failing
+(`HTTP 403`), gateway metadata and data checks still `ok`. Six ILO contract
+rows flipped to `broken`: `constraint:availableconstraint` (`was: 500, now:
+403`), `references:all`, `references:contentconstraint`,
+`references:descendants`, `references:parents`, `references:parentsandsiblings`
+(all `was: 200, now: 403`). All other 11 endpoints read `healthy`.
+`stale: false`, `gateway_up: true`, `drift: []`.
+
+**Cycle saw:** direct metadata: `HTTP 403` (2 attempts). Direct data and
+json checks both `ok` (`200`). Gateway metadata and data both `ok`. History
+shows cycles 1600-1605 all `healthy` with empty `failing`; 1606 is the only
+cycle showing this.
+**Live recheck:** moments later, a direct `curl` to
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+got `200`, and `?references=all` on the same URL also got `200` (matching
+the contract's expectation). `/availableconstraint/...` got `500`, which is
+the long-standing expected architectural shape, not a new fault. ECB and
+ABS direct requests both succeeded in the same window, so this routine's own
+network is not the explanation. The 403 had already cleared by the time of
+this recheck.
+**Classification:** provider-side, `degraded` (direct path only; gateway path
+unaffected throughout, so this is not a `gateway_issue`). Matches the
+already-documented "ILO chronic Cloudflare/WAF-shaped 403" pattern
+(direct-only, core-check level): prior occurrences at cycles 1486, 1510,
+1522, 1532, 1534, 1535-1537, 1546, 1565, with no recurrence through 1603.
+This is a fresh occurrence after that gap.
+**History:** new as of cycle 1606; healthy for at least the preceding 6
+cycles (1600-1605).
+**Recommended action:** none beyond watching; this shape has self-cleared
+within one to a few cycles every time before, and the live recheck already
+shows recovery. Re-open only if the pattern recurs again soon.
+**Could not determine:** whether this exact occurrence will read healthy
+again on the monitor's own next cycle (not checked here, since that would
+require waiting past this run); the live recheck is a proxy for that but
+does not fully stand in for it.
+
+## 2026-12-05T06:43Z - cycle 1597
+
+**Changed:** ILO `gateway_issue` -> `healthy`. All 12 endpoints read
+`healthy` at cycle 1597. `stale: false`, `gateway_up: true`, `drift: []`.
+`/api/contracts` `changes: []` apart from OECD `encoding:structure_xml`
+flipping its header-parameter order (`version=2.1; charset=utf-8` ->
+`charset=utf-8; version=2.1`), verdict stays `ok` - this is the
+already-documented cosmetic flip, not new. No contract rows read `broken`
+or newly `capability_appeared`; STATSNZ `auth:listing` still reads
+`capability_appeared`, same as every run since cycle 60.
+
+**Cycle saw:** ILO's history series shows `gateway_issue` only at cycle
+1594 (the prior run's finding), back to `healthy` at 1595, 1596 and 1597.
+At cycle 1597 every ILO check (gateway metadata/data, direct
+metadata/data/json) and every ILO contract row reads `ok`.
+**Live recheck:** a direct `curl` to `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+from this routine got `403` from Cloudflare just now, while the monitor's
+own cycle-1597 direct check against ILO succeeded (`200`). This disagrees
+with the monitor's direct-path result, consistent with the already-tracked
+"ILO chronic Cloudflare/WAF-shaped 403" pattern, where the WAF's reaction
+varies by caller/egress rather than by a stable provider outage. Other
+providers were unaffected in the same window, so this routine's own network
+is not the explanation. Not treated as contradicting the monitor's healthy
+verdict, since the monitor checked ILO directly itself and passed.
+**Classification:** resolved. The gateway-only 403 from cycle 1594 did not
+recur at 1595-1597; ILO is back to `healthy` on both paths per the monitor.
+**History:** fourth occurrence of the ILO gateway-only-403 pattern overall
+(cycles 1570, 1584, 1594), and the third time it has cleared within one to
+few cycles rather than persisting. Not newly chronic.
+**Recommended action:** none. Continue treating a fresh occurrence as
+news; this one is closed.
+**Could not determine:** the root cause of why the ILO/Cloudflare WAF
+blocks the gateway's or this routine's requests on an intermittent basis
+(rate limiting vs. request-shape vs. egress-IP reputation). Not resolvable
+from outside ILO's infrastructure.
+
+## 2026-12-05T00:43Z - cycle 1594
+
+**Changed:** ILO `healthy` -> `gateway_issue`. All other 11 endpoints read
+`healthy`. `stale: false`, `gateway_up: true`, `drift: []`, no contract
+changes at cycle 1594 (`/api/contracts` `changes: []`; the only
+non-`ok` contract rows are the standing BIS/IMF `references:contentconstraint`
+`ignored` and the standing STATSNZ `auth:listing` `capability_appeared`,
+both already tracked in open items, not new).
+
+**Cycle saw:** `gateway data: probe status: error; HTTP 403 from provider.`
+on the `probe_data_url` check against
+`https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`.
+Direct path was clean: metadata 200, data 200 (119 observations, sample
+8.973 / 2011), json 200.
+**Live recheck:** `curl` against that same data URL, direct from this
+routine, returned `200` just now. ABS and other providers answered
+normally in the same window, so this is not a network problem on this
+routine's side. The gateway's own probe could not be rechecked from here:
+the gateway's host is outside this routine's network allowlist by design
+(it talks to the monitor and providers directly, never to the gateway).
+**Classification:** `gateway_issue` per the monitor's own derivation
+(direct path OK, gateway path failing) - formally "ours," but the shape
+(provider answers this routine directly, 403s only the gateway's request)
+points to provider-side blocking tied to the gateway's request pattern or
+egress IP rather than a bug in gateway code.
+**History:** third occurrence of this specific ILO gateway-only-403 shape.
+Prior occurrences: cycle 1570 and cycle 1584 (both `gateway metadata` 403
+on `/dataflow/ILO/all/latest`), each recovered by the next cycle. This one
+hit the `gateway data` check instead of `gateway metadata`, on a different
+URL, but the same signature: provider rejects the gateway specifically
+while answering direct requests. No flapping seen between 1591 (last run)
+and 1594 - this is a fresh single-cycle occurrence, not yet known to have
+recovered.
+**Recommended action:** watch the next cycle; if ILO reads `healthy`
+again it is consistent with the two prior occurrences and needs no code
+change. If it persists past one more cycle, treat as newly chronic and
+consider whether the gateway's ILO request headers or retry behaviour
+need to change.
+**Could not determine:** whether cycle 1594 has already recovered (this
+run only has the one cycle); whether the provider is blocking by IP,
+User-Agent, or request shape; whether this third occurrence closes the
+"no recurrence through 1591" open item or extends it.
+
+## 2026-12-04T12:44Z - cycle 1588
+
+**Changed:** ECB `provider_down` (cycle 1585, already reported) ->
+`degraded` (1586) -> `gateway_issue` (1587) -> `healthy` (1588); ESTAT
+`healthy` -> `gateway_issue` (1587, chronic empty-error bug) -> `healthy`
+(1588). All other 10 endpoints read `healthy` throughout 1585-1588.
+`stale: false`, `gateway_up: true`, `drift: []`, no contract changes at
+cycle 1588.
+
+### ECB: tail of the cycle-1585 `provider_down` episode, now resolved
+
+**Cycle saw:** cycle 1586 `degraded` (`direct json: HTTP 503`), cycle 1587
+`gateway_issue` (`gateway metadata: Error: Server error '503 Service
+Temporarily Unavailable'` on `GET /service/dataflow/ECB/all/latest`), cycle
+1588 `healthy`. This is the same episode reported last run at cycle 1585,
+not a new occurrence; it simply took two more cycles (about 4 more hours)
+to fully clear than was visible when the last run looked.
+**Live recheck (now, 2026-12-04T12:44Z):** `GET
+https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` returned
+`503` once and `200` twice on immediate retries seconds apart. ABS, ILO
+and BIS all answered `200` directly in the same window, ruling out a
+network problem on this routine's side. ECB is still intermittently
+flaky right now even though the cycle 1588 check happened to land on a
+good moment.
+**Classification:** provider-side intermittent 503s (`provider_down` /
+`degraded` / `gateway_issue` were all observed across this one episode,
+depending on which path's probe happened to land during an outage window)
+- nothing to fix in gateway code.
+**History:** continuation of the cycle 1552 / 1585-style episode, not a
+third distinct occurrence; the previous run's "escalate if this recurs
+within days" note does not apply here since this is the same event.
+**Recommended action:** none; already recovered, though note it may still
+blip again before fully settling given the live recheck above.
+**Could not determine:** whether this is a capacity ceiling on the ECB
+side or a transient deploy; the intermittent pattern (503 then 200 within
+seconds) suggests load-balancer-level flakiness rather than a full outage.
+
+### ESTAT: chronic empty-error bug recurred at cycle 1587, on schedule
+
+**Cycle saw:** cycle 1587 `gateway_issue` (`gateway metadata: Error: `,
+empty message after the prefix), direct path unaffected; recovered by
+cycle 1588.
+**Live recheck (now):** `GET
+https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`
+answers `200` directly, consistent with "ours" (`gateway_issue`). The
+gateway-side empty message itself can't be reproduced outside a cycle
+without calling the gateway's tool path.
+**Classification:** `gateway_issue` (ours) - the known bug in
+`tools/sdmx_tools.py`, a bare `except Exception` that logs/returns
+`str(e)`, which is empty for some exception types.
+**History:** 4th occurrence of this exact bug (cycles 1551, 1563, 1575,
+1587), landing almost exactly on the ~12-cycle interval predicted in the
+last two runs' open items. This is now a well-established periodic
+pattern with a known cause and a known fix, not a one-off.
+**Recommended action:** the fix suggested since cycle 1551 - log
+`repr(e)` or `type(e).__name__` instead of `str(e)` in
+`tools/sdmx_tools.py` - is still open. With four confirmed occurrences on
+a predictable interval, this is worth prioritizing over continuing to just
+log it here.
+**Could not determine:** what triggers the specific exception on this
+~12-cycle cadence (a periodic upstream maintenance window, a timeout
+boundary, or something in the monitor's own check cadence).
+
+## 2026-12-04T06:43Z - cycle 1585
+
+**Changed:** ECB `healthy` -> `provider_down` (new this cycle); ILO `healthy`
+-> `gateway_issue` -> `healthy` (flapped at cycle 1584, recovered by 1585).
+All other 10 endpoints read `healthy` throughout 1583-1585. `stale: false`,
+`gateway_up: true`, `drift: []`. The only contract change (`OECD
+encoding:structure_xml`, charset/version order flip) is the known cosmetic
+flip, verdict `ok`.
+
+### ECB: core-check `provider_down`, dataflow listing 503 on both paths
+
+**Cycle saw:** at cycle 1585, gateway metadata and direct metadata both
+failed with `503 Service Temporarily Unavailable` on
+`GET /service/dataflow/ECB/all/latest`. Direct data and direct json checks
+passed (`200`, sample observation `1.0827` for `2026-12-03`). All 12 ECB
+contract assertions for this cycle read `ok`, unlike the contract-only 503
+episodes at cycles 1575 and 1582 noted in the previous run's open items, so
+this is a different failure shape: a core-check failure, not a contract-axis
+one.
+**Live recheck (now, 2026-12-04T06:43Z):** `GET
+https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` and
+`GET /service/datastructure/ECB` both answer `200` directly. ABS and ILO
+also answered `200` on the same recheck, ruling out a network problem on
+this routine's side. ECB has fully recovered.
+**Classification:** `provider_down` (metadata failed on both the gateway and
+direct paths) - provider-side, nothing to fix in gateway code.
+**History:** matches the shape of the cycle 1552 `provider_down` episode
+(closed, recovered by 1553) rather than the cycle 1581 `direct json: HTTP
+503` blip or the two contract-only 503 episodes (1575, 1582). This is the
+first core-check metadata-503 occurrence since 1552, about 33 cycles
+(roughly 2.75 days) later.
+**Recommended action:** none; already recovered. Keep treating ECB 503s as
+three distinct shapes (core metadata, core json, contract-only) until a
+pattern linking them emerges.
+**Could not determine:** whether this and the contract-only 503 episodes
+share a root cause on ECB's side, or are unrelated transient blips.
+
+### ILO: gateway-only 403 recurred for one cycle, already resolved
+
+**Cycle saw:** cycle 1584 showed `gateway metadata: Error: Client error '403
+Forbidden'` for `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` on the
+gateway path only; the direct path was unaffected (status derived as
+`gateway_issue`). Cycle 1585 is clean again (`healthy`, `failing: []`).
+**Live recheck:** not performed; the shape is already closed per
+`/api/history` and matches a known chronic pattern exactly.
+**Classification:** `gateway_issue` (direct path succeeded, gateway path
+failed) - the open item on file for this exact shape says it is **ours**,
+though it only reproduces intermittently and no root cause has been pinned
+down yet (likely origin-side rate limiting or WAF behaviour reacting
+differently to the gateway's request shape than to a browser-like direct
+request).
+**History:** same gateway-only 403 pattern as the prior occurrence at cycle
+1570 (recovered 1571), carried in the last run's open items. Re-opening that
+item: two occurrences now, 14 cycles (~28h) apart.
+**Recommended action:** none beyond continuing to watch; escalate if this
+shape recurs again within days, which would suggest a tightening rather
+than a one-off.
+**Could not determine:** the exact trigger on ILO's side; the gateway's
+request to `dataflow/ILO/all/latest` was not captured for diffing against a
+successful one.
+
+## 2026-12-04T00:43Z - cycle 1582
+
+**Changed:** ESTAT `gateway_issue` -> `healthy` (closed); ECB `healthy` ->
+`degraded` -> `healthy` (flapped, recovered). All other 10 endpoints read
+`healthy` throughout. `stale: false`, `gateway_up: true`, `drift: []`.
+
+### ESTAT: chronic list_dataflows timeout closed within the usual window
+
+**Cycle saw:** the timeout open since cycle 1578 (reported last run as still
+present at 1579) cleared by cycle 1580 and stayed clear through 1581 and
+1582. Open since 1578, closed by 1580: 2 affected cycles, inside the usual
+1-3 cycle window noted in the open item, so no escalation.
+**Classification:** our own 60s call-deadline firing under provider load,
+same chronic pattern as before, not a new bug.
+**History:** matches the established pattern (prior occurrences 54-55,
+1524-1525, 1536-1537, 1540-1542, 1568-1569, 1578-1579).
+**Recommended action:** none; close this occurrence.
+**Could not determine:** nothing outstanding here.
+
+### ECB: second occurrence of the contract-only 503 episode, plus a one-cycle core-check blip
+
+**Cycle saw:** cycle 1581 showed a core-check-level `degraded` with `direct
+json: HTTP 503` (visible in `/api/history`). By cycle 1582 the core checks
+were clean again, but `/api/status` and `/api/contracts` for cycle 1582 show
+a contract-only `degraded`: 9 of 12 ECB contract assertions read `503`
+instead of their usual `200`/`404` (`auth:listing`,
+`constraint:availableconstraint`, `dialect:sdmx3`, `encoding:structure_xml`
+(skipped), `errors:missing_artefact`, `references:all/contentconstraint/
+descendants/parentsandsiblings`). `references:none` is not in the `changes`
+list as a was/now pair but reads `503` in the live rows too. This status is
+invisible in `/api/history`, which only tracks core checks (the standing
+monitor bug already on file).
+**Live recheck (now, 2026-12-04T00:43Z):** direct ECB endpoints all answer
+normally: data `200`, `availableconstraint` `404` (expected, ECB does not
+support it), `dataflow` `200`, `datastructure?references=all` `200`. Fully
+recovered.
+**Classification:** provider-side transient (ECB's own 503s), not a gateway
+bug; core checks were only affected for one cycle (1581) and have recovered.
+**History:** this is the second occurrence of the contract-only 503 shape
+already on file from cycle 1575 (recovered by 1576). Interval between the
+two occurrences is about 7 cycles (~14h). Not yet frequent enough to call a
+regular pattern, but worth tracking if a third occurrence appears soon.
+**Recommended action:** none now; re-open and escalate if this contract-only
+503 shape recurs again within the next few days.
+**Could not determine:** whether cycle 1581's core-check 503 and cycle
+1582's contract-only 503s share one root cause (e.g. a single ECB-side
+incident spanning roughly 2-4 hours) or are two unrelated blips; the monitor
+does not capture ECB-side cause, only observed HTTP status.
+
+## 2026-12-03T18:43Z - cycle 1579
+
+**Changed:** ESTAT `healthy` -> `gateway_issue`, new occurrence of the
+chronic `list_dataflows` 60s call-deadline timeout. First seen at cycle 1578
+(2026-12-03T16:01:22Z), still present at cycle 1579 (2026-12-03T18:01:22Z,
+the newest cycle). All other 11 endpoints read `healthy`. `stale: false`,
+`gateway_up: true`. No contract assertion is `broken` or
+`capability_appeared`; `/api/contracts` `changes` only shows the ECB
+contract-only 503 episode from cycle 1575 finishing its recovery (already
+reported last run) and a cosmetic ILO `encoding:structure_xml`
+charset/version header-order flip (known cosmetic noise, verdict stays `ok`).
+
+### ESTAT: list_dataflows 60s timeout recurs, still open at latest cycle
+
+**Cycle saw:** at both cycle 1578 and 1579, ESTAT's only failing check is
+`gateway metadata: tool call list_dataflows timed out after 60.0s`. Gateway
+data and both direct checks (metadata, data) are not in `failing`; direct
+json stays `skipped` by design. This is the distinct call-deadline-timeout
+signature ("gateway metadata: tool call ... timed out"), not the empty-
+`Error:` bug reported last run (that one already recovered by cycle 1576
+and has not recurred).
+
+**Live recheck:** direct `GET
+.../eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`
+(the bulk listing `list_dataflows` has to fetch and parse) answered `200` in
+31.7s for 38.5MB, just the download, before any gateway-side XML parsing.
+This is consistent with the provider being slow/large rather than down, and
+with every prior recheck of this pattern. Could not recheck the gateway's
+own `list_dataflows` tool call directly: `sdmx-mcp-gateway-production.up.
+railway.app` is not on this routine's network allowlist.
+
+**Classification:** `gateway_issue` -> ours, not ESTAT's. The 60s deadline in
+our own tool call is firing against a bulk listing that, on the evidence
+above, can take over 30s just to download before parsing, leaving little
+margin under variable provider latency.
+
+**History:** recurring chronic pattern, distinct from the empty-error bug.
+Prior occurrences: cycles 54-55, 1524-1525, 1536-1537, 1540-1542, 1568-1569.
+This occurrence (1578, still open at 1579) is new since the last one closed
+at 1569; two cycles (4h) so far, within the usual 1-3 cycle range for this
+pattern.
+
+**Recommended action:** unchanged from the standing open item: either raise
+the call deadline for `list_dataflows` on ESTAT specifically, or make the
+bulk listing fetch/parse faster (e.g. streaming parse instead of buffering
+the full 38MB response). Not a new bug to file; the existing one is already
+tracked.
+
+**Could not determine:** whether this occurrence resolves within the usual
+1-3 cycle window, since cycle 1579 is the newest cycle available at run time
+and the failure was still present when checked.
+
+## 2026-12-03T12:45Z - cycle 1576
+
+**Changed:** two independent flaps between runs, both already resolved by
+the newest cycle. (1) ESTAT `healthy` -> `gateway_issue` -> `healthy` at
+cycle 1575, the chronic empty-`Error:` message bug. (2) ECB contract-only
+503 episode at cycle 1575 -> clean at cycle 1576, a flap visible only in
+`/api/contracts`, not in `/api/history` (the standing monitor bug already in
+`open_items`). All 12 endpoints read `healthy` at the newest cycle (1576),
+`stale: false`, `gateway_up: true`.
+
+### ESTAT: empty-error-message bug recurs, recovered by next cycle
+
+**Cycle saw:** at cycle 1575 (2026-12-03T10:01:22Z), ESTAT's single failing
+check was `gateway metadata: Error:` (empty message). Gateway data and both
+direct checks (metadata, data) were not listed as failing; direct json stays
+`skipped` by design (Eurostat returns 406 for SDMx-JSON). By cycle 1576
+(2026-12-03T12:01:22Z, the newest cycle), ESTAT shows `healthy` with
+`failing: []`, and `/api/status` confirms all checks `ok: true`.
+
+**Live recheck:** ESTAT's small single-flow metadata call
+(`/dataflow/ESTAT/nama_10_gdp/latest?references=none`) answered `200` in
+0.7s. The bulk listing (`/dataflow/ESTAT/all/latest?references=none`, what
+`list_dataflows` has to fetch) answered `200` in 41.5s for 38.5MB, the same
+"large, slow bulk listing" shape seen in every prior recheck of this
+endpoint, not an outage. Could not recheck the gateway's own metadata tool
+call directly: `sdmx-mcp-gateway-production.up.railway.app` is not on this
+routine's network allowlist.
+
+**Classification:** `gateway_issue` -> ours, not ESTAT's. The empty message
+matches the known bug in `tools/sdmx_tools.py`, where a bare `except
+Exception` returns `str(e)`, which is empty for some exception types.
+
+**History:** recurrence of the chronic empty-error pattern, last seen at
+cycle 1563 (12 cycles / 24h earlier) and cycle 1551 before that (also a
+12-cycle gap). This is now a near-24h-periodic recurrence rather than a
+random one; worth watching whether the interval holds. Distinct from the
+`list_dataflows` 60s-timeout pattern (different failing signature: "gateway
+metadata", not "gateway data", and this one ran a single cycle as usual).
+
+**Recommended action:** unchanged from prior runs: log `repr(e)` or
+`type(e).__name__` instead of bare `str(e)` in the ESTAT metadata exception
+handler so a future occurrence says something. Given the now-regular ~24h
+interval, worth prioritizing over "someday."
+
+**Could not determine:** what the underlying exception actually was, since
+the gateway only recorded an empty string; also whether this occurrence and
+the same-cycle ECB contract blip below share a common cause (e.g. a brief
+network hiccup on the monitor's own egress at cycle 1575) or are unrelated
+coincidences at the same cycle.
+
+### ECB: contract-only 503 episode, invisible in /api/history, recovered
+
+**Cycle saw:** `/api/contracts` `changes` (current cycle 1576 vs the
+immediately preceding cycle, 1575) shows ten ECB assertions moving `was:
+"503"` -> `now:` healthy values (`200`, `404`, or the normal content-type
+string), all `verdict: ok`: `auth:listing`, `constraint:availableconstraint`,
+`dialect:sdmx3`, `encoding:structure_xml`, `errors:missing_artefact`,
+`references:all`, `references:contentconstraint`, `references:descendants`,
+`references:parents`, `references:parentsandsiblings`. ECB's core-check
+status in `/api/history` reads `healthy` at both 1575 and 1576, with
+`failing: []` throughout, confirming this was a contract-level-only episode:
+exactly the standing monitor bug already in `open_items` ("`/api/history`
+computes status without contracts, so a contract-only degraded state never
+shows up in `/api/history`"), now observed in practice for ECB the way it
+previously was for ILO (cycle 1558).
+
+**Live recheck:** direct `GET
+.../dataflow/ECB/EXR/latest` answered `200` in 1.1s just now, consistent
+with the current matrix (all 12 ECB assertions read `ok` at cycle 1576).
+
+**Classification:** provider-side transient (`503` is a provider response,
+not a gateway code path), already resolved. Not a repeat of the longer ECB
+`provider_down` episode at cycle 1552 (that one also hit the direct path per
+`/api/history`; this one left `/api/history` clean throughout).
+
+**History:** first observed contract-only episode for ECB specifically;
+the same shape (contract-only, invisible in `/api/history`) was previously
+seen on ILO at cycle 1558-1561.
+
+**Recommended action:** none for ECB itself (resolved, single cycle). The
+underlying gap -- `/api/history` not reflecting contract-only degraded
+states -- is still worth fixing in the monitor so these episodes show up
+without relying on this routine's manual contracts-diff reading.
+
+**Could not determine:** how long the ECB 503s lasted within cycle 1575
+(single request snapshot vs sustained), or whether this correlates with the
+ESTAT flap above.
+
+## 2026-12-03T06:43Z - cycle 1573
+
+**Changed:** ILO `gateway_issue` -> `healthy` (recovered; this closes out the
+occurrence opened at cycle 1570 and reported above).
+
+### ILO: gateway data path recovered by the next cycle
+
+**Cycle saw:** at cycle 1570 ILO's gateway data check read `probe status:
+error; HTTP 403 from provider.`, the occurrence reported in the previous run.
+History (`/api/history?hours=48`) shows ILO back to `healthy`, no failing
+checks, at cycle 1571 (2026-12-03T02:01:22Z) and has stayed `healthy` through
+cycles 1572 and 1573 (latest, 2026-12-03T06:01:22Z). The current `/api/status`
+cycle shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`.
+
+**Live recheck:** none needed; the monitor's own cycle 1573 finished minutes
+before this run and already shows ILO clean on every check.
+
+**Classification:** confirms the previous entry's read: `gateway_issue` by
+the monitor's rule, but this exact one-cycle-and-gone shape matches the
+chronic intermittent provider-edge block already tracked in `open_items`,
+not a code defect. Resolved after a single cycle, consistent with every
+prior occurrence of this signature.
+
+**History:** new at cycle 1570, recovered by cycle 1571, held healthy through
+1573. Closing the open item from the previous run; re-open only if this exact
+gateway-only 403 shape recurs.
+
+**Recommended action:** none. Continue treating a fresh occurrence of this
+shape as routine unless it starts running longer than one or two cycles.
+
+**Could not determine:** nothing outstanding; this entry only confirms
+recovery of an already-reported occurrence.
+
+### Also checked, no change
+
+Contract matrix at cycle 1573 shows one `changes` entry (ILO
+`encoding:structure_xml` `was: 403` -> `now:` normal content-type, `verdict:
+ok`), the same recovery reflected above, not a new assumption break. The
+`STATSNZ auth:listing` `capability_appeared` entry is present in the matrix
+but is the long-standing one first seen at cycle 60 (not in the `changes`
+array this cycle); no new contract break or capability appeared.
+
+## 2026-12-03T00:43Z - cycle 1570
+
+**Changed:** (1) ILO `healthy` -> `gateway_issue`, still showing that way as
+of this run's newest cycle (not yet resolved). (2) ESTAT `healthy` ->
+`gateway_issue` -> `healthy` (flap between runs, already resolved).
+
+### ILO: gateway data path failing, direct path clean
+
+**Cycle saw:** at cycle 1570 (2026-12-03T00:01:22Z, the newest cycle as of
+this run), ILO's single failing check is `gateway data: probe status: error;
+HTTP 403 from provider.` Gateway metadata and all three direct checks
+(metadata, data, json) read `ok: true` the same cycle, with direct data
+returning a real observation (`8.973`, period `2011`). All 12 contract
+assertions for ILO read `ok` or `ignored`; the only `changes` entry is the
+long-standing cosmetic `encoding:structure_xml` charset/version attribute
+flip, verdict still `ok`. History shows ILO healthy at cycles 1568 and 1569,
+so this is a fresh, single-cycle-old occurrence, not a continuation of the
+`degraded` episode already closed and reported at cycle 1565.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+returned `200` just now, and `GET .../data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`
+also returned `200`. The provider answers directly right now, consistent
+with what this same cycle's direct checks already showed. All 11 other
+endpoints were healthy at cycle 1570 (`gateway_up: true`, `stale: false`),
+which rules out a network-wide problem on the monitor's or this routine's
+side.
+
+**Classification:** `gateway_issue` by the monitor's rule (gateway path
+failed, direct path did not), which nominally means ours. In practice this
+exact signature, `gateway data: probe status: error; HTTP 403 from
+provider.` on ILO with everything else clean, has recurred dozens of times
+across this log (most recently reflected in the ILO 403 pattern tracked in
+`open_items`) and every prior investigation has traced it to an intermittent
+provider-edge block (Cloudflare/WAF-shaped) on the gateway's specific
+outbound request pattern, not a defect in our code. Nothing in `config.py`'s
+ILO entry or `tools/sdmx_tools.py` changed recently that would explain a new
+code-side cause.
+
+**History:** this is a distinct shape from the `degraded` (direct-path-only)
+403 episode already closed at cycle 1565/1566. The previously tracked ILO
+403 open item was specifically "direct path only, gateway path unaffected";
+this occurrence is the mirror image (gateway path only, direct path
+unaffected). Both shapes belong to the same chronic provider-edge-block
+family seen repeatedly throughout this log, but logging them as distinct
+occurrences rather than merging them, since the standing guidance is to
+treat each fresh occurrence as news.
+
+**Recommended action:** no code action; continue watching whether this
+specific gateway-only shape starts recurring with its own frequency the way
+the direct-only shape already does. Could still fix the ESTAT-style empty
+error messages so any future gateway-side 403 carries more diagnostic detail
+than "HTTP 403 from provider," but that is unrelated to the fact of this
+403 itself.
+
+**Could not determine:** whether this occurrence has already cleared by the
+time this is read, since the monitor produces its next cycle on its own
+120-minute cadence and this run only has cycle 1570's data.
+
+### ESTAT: list_dataflows timeout flap, already resolved
+
+**Cycle saw:** at cycle 1568 (2026-12-02T20:01:22Z), ESTAT's single failing
+check was `gateway metadata: tool call list_dataflows timed out after
+60.0s`. Gateway data and both direct checks (metadata, data) passed the same
+cycle; direct json stays `skipped` by design (Eurostat returns 406 for
+SDMx-JSON). By cycle 1569 (2026-12-02T22:01:22Z) all checks read `ok: true`
+again, and the newest cycle (1570) shows ESTAT `healthy` with no broken or
+informational contract entries.
+
+**Live recheck:** not run separately; the monitor's own next two cycles
+(1569 and 1570, both already read by this run) already re-checked and passed
+cleanly, which is the same evidence a manual recheck would produce.
+
+**Classification:** `gateway_issue`, ours by the monitor's rule, but this is
+the documented 60-second call-deadline pattern firing under provider load,
+working as designed, not a code defect. Distinct from the separate chronic
+empty-`Error:` message bug on ESTAT (last seen cycle 1563, not seen again
+here).
+
+**History:** this is the fifth tracked occurrence of this exact timeout
+signature (prior: cycles 54-55, 1524-1525, 1536-1537, 1540-1542), and like
+all four before it, it cleared within a single cycle rather than running
+three or more. The standing open item says to escalate if a fifth occurrence
+runs three-plus cycles; this one did not, so no escalation.
+
+**Recommended action:** no action; continue tracking occurrence count and
+duration against the existing escalation threshold.
+
+**Could not determine:** nothing outstanding; both the failure and recovery
+are fully captured in the history series.
+
+## 2026-12-02T18:43Z - cycle 1567
+
+**Changed:** ILO `healthy` -> `degraded` -> `healthy` (flap between runs,
+already resolved).
+
+**Cycle saw:** at cycle 1565 (2026-12-02T14:01:22Z), ILO's three direct-path
+checks (metadata, data, json) all failed with `HTTP 403`. Gateway-path checks
+were not listed as failing, so the gateway itself kept working throughout. By
+cycle 1566 (2026-12-02T16:01:22Z) all checks read `ok: true` again, and the
+newest cycle as of this run (1567, 2026-12-02T18:01:22Z) shows ILO `healthy`
+with no broken or informational contract entries beyond the long-standing
+`references:contentconstraint` (`ignored`, architectural, not an incident).
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+returned `HTTP 200` just now, confirming the direct path is clear, consistent
+with what cycles 1566-1567 already showed. All other endpoints were healthy
+in the same cycle, so this was not a network-wide problem on the monitor's
+side.
+
+**Classification:** provider-side. This is the chronic Cloudflare/WAF-shaped
+403 pattern on ILO's direct path noted in prior runs (`config.py`'s ILO entry
+notes nothing about this; it is purely the provider edge blocking direct
+requests intermittently). Gateway path was unaffected, so this is not a
+`gateway_issue` and nothing in our code needs fixing.
+
+**History:** recurrence of a known chronic pattern, not new. Prior core-check
+403 occurrences: cycles 1486, 1510, 1522, 1532, 1534, 1535-1537, 1546, each
+recovering within one to two cycles. This occurrence (1565) follows the same
+shape, recovering in a single cycle (healthy again by 1566), after a gap of
+19 cycles (roughly 38 hours) since the last occurrence at 1546.
+
+**Recommended action:** no action; this continues to behave as an
+intermittent provider-edge block, not a capacity or code problem. Keep
+treating each fresh occurrence as news per standing guidance, since the
+pattern's frequency or duration could still change.
+
+**Could not determine:** why ILO's edge intermittently 403s the direct path
+only (no error body or rate-limit header was captured by the monitor to
+distinguish WAF throttling from a deliberate block).
+
+## 2026-12-02T12:42Z - cycle 1564
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (flap between runs,
+already resolved).
+
+**Cycle saw:** at cycle 1563 (2026-12-02T10:01:22Z), ESTAT's gateway metadata
+check failed with `Error:` (empty message). Direct path checks were not
+listed as failing, so this was gateway-side only. By cycle 1564
+(2026-12-02T12:01:22Z, the newest cycle as of this run), all five of ESTAT's
+checks (gateway metadata, gateway data, direct metadata, direct data, direct
+json) read `ok: true` again, and `/api/status` shows ESTAT `healthy` with no
+broken or informational contract entries.
+
+**Live recheck:** not run separately; the monitor's own next cycle (1564,
+~41 minutes old at the time of this run) already re-checked and passed
+cleanly, which is the same evidence a manual recheck would produce.
+
+**Classification:** `gateway_issue` -> this is ours, not ESTAT's. The empty
+`Error:` message matches the known bug in `tools/sdmx_tools.py`, where a bare
+`except Exception` returns `str(e)` and produces no useful detail when the
+underlying exception message is empty.
+
+**History:** this is a recurrence of a chronic pattern, not a new bug. Prior
+occurrences of this exact empty-message shape: cycle 1551 (recovered by
+1552). Before that, a separate but related chronic pattern is ESTAT's
+`list_dataflows` 60s call-deadline timeout (cycles 54-55, 1524-1525,
+1536-1537, 1540-1542), which is a different failure shape (timeout, not an
+empty error) but the same endpoint. This occurrence (1563) ran a single
+cycle before clearing.
+
+**Recommended action:** no immediate action; this is the same single-cycle,
+self-recovering shape seen before. Worth fixing eventually: log
+`repr(e)` or `type(e).__name__` instead of `str(e)` in the ESTAT metadata
+error path so a future occurrence actually says something.
+
+**Could not determine:** what the underlying exception actually was, since
+the gateway only recorded an empty string. The monitor does not expose
+enough detail to tell whether this was a timeout, a connection reset, or
+something else on Eurostat's side.
+
+**Also noted, not an incident:** `ABS` and `ILO` both flipped their
+`encoding:structure_xml` attribute order (`version` then `charset` -> `charset`
+then `version`) between cycle 1561 and 1564. Verdict stayed `ok` for both;
+this is the known cosmetic flip already tracked as non-actionable.
+
+## 2026-12-02T06:43Z - cycle 1561
+
+**Changed:** ILO `degraded` -> `healthy` (closed recovery).
+
+**Cycle saw:** at cycle 1561 (2026-12-02T06:01:22Z), all twelve of ILO's
+contract assertions read `ok` or `ignored` at their normal expected values.
+The five that broke at cycle 1558 (`auth:listing`, `constraint:availableconstraint`,
+`errors:missing_artefact`, `references:all`, `references:contentconstraint`)
+are all back: `auth:listing` 200, `constraint:availableconstraint` 500 (the
+expected architectural value), `errors:missing_artefact` 404,
+`references:all` 200, `references:contentconstraint` 200 (verdict `ignored`,
+the expected standing behavior). The core checks (gateway metadata, gateway
+data, direct metadata, direct data, direct json) stayed `ok: true` the whole
+way through, as they had at 1558 too.
+
+**Live recheck:** the monitor's own direct-path checks at cycle 1561 are
+~41 minutes old and already show 200s across the board. An independent
+`curl` against `sdmx.ilo.org` without the monitor's exact headers got `403`
+(and `406` with a plain `Accept`/User-Agent added), consistent with ILO's
+known header-fingerprinting WAF rather than a fresh outage; not treated as a
+live-recheck failure since the monitor's own same-cycle direct checks
+already succeeded cleanly with real headers.
+
+**Classification:** provider-side, closing out the contract-only 403 episode
+opened at cycle 1558. This is exactly the outcome anticipated in that
+entry's open item.
+
+**History:** this exact episode ran a single cycle (1558 only) before
+clearing; no recurrence through cycle 1561.
+
+**Recommended action:** none. No gateway code change needed. Continue
+treating any future ILO 403 -- core-check-level or contract-only -- as news
+to report, per the existing chronic-pattern tracking.
+
+**Could not determine:** nothing outstanding for this episode; it closed
+clean.
+
+## 2026-12-02T00:43Z - cycle 1558
+
+**Changed:** ILO `healthy` -> `degraded` (contract probes only; core checks
+stayed passing).
+
+**Cycle saw:** at cycle 1558 (2026-12-02T00:01:22Z), five of ILO's twelve
+contract assertions flipped to HTTP 403: `auth:listing` (expected open/200,
+observed 403, "provider now demands credentials"), `constraint:availableconstraint`
+(expected 500, observed 403), `errors:missing_artefact` (expected 404,
+observed 403), `references:all` (expected 200, observed 403), and
+`references:contentconstraint` (expected 200, observed 403). The other seven
+assertions (`references:children`, `references:descendants`, `references:none`,
+`references:parents`, `references:parentsandsiblings`, `constraint:type`,
+`dialect:sdmx3`) stayed at their normal values. The core checks the gateway
+tools actually use -- gateway metadata, gateway data, direct metadata, direct
+data, direct json -- all passed (`ok: true`) this same cycle, with real
+observation data returned. `/api/history` still shows cycle 1558 as `healthy`
+for ILO with no failing checks; this is the known standing monitor bug
+(status computed without contracts) actually showing up this run, not a new
+problem.
+
+**Live recheck (2026-12-02T00:43Z, ~40 minutes after the cycle):** all five
+URLs re-tested directly against `sdmx.ilo.org`, unauthenticated where the
+probe is unauthenticated:
+- `GET /rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` -> `200`
+- `GET /rest/availableconstraint/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT,latest/ITA.....` -> `500`
+- `GET /rest/dataflow/ILO/NONEXISTENT_XYZ_2026/latest` -> `404`
+- `GET /rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?references=all` -> `200`
+- `GET /rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?references=contentconstraint` -> `200`
+
+All five are back to their normal pre-break codes. The episode had already
+cleared by the time of this live recheck; other providers (ABS, ECB, IMF)
+all answered normally in the same window, so this was not a network problem
+on the routine's side.
+
+**Classification:** provider-side, matching ILO's known chronic
+Cloudflare/WAF-shaped 403 pattern (prior occurrences: 1486, 1510, 1522, 1532,
+1534, 1535-1537, 1546). This occurrence has a different shape than the prior
+ones: earlier episodes hit the core direct metadata/data/json checks
+themselves; this one left those checks untouched and instead blocked five of
+the twelve contract probes, which use less common query shapes
+(`references=all`, `references=contentconstraint`, the unauthenticated
+listing request, the deliberately-missing-artefact lookup, and
+`/availableconstraint/`). The gateway's own tool-facing traffic was
+unaffected throughout.
+
+**History:** new as of cycle 1558 as a contract-only event; this exact shape
+(checks clean, contract probes blocked) has not been seen in prior ILO
+episodes. The core-check-level 403 pattern was last seen at cycle 1546,
+closed by 1547, and stayed clean through 1557.
+
+**Recommended action:** no gateway code change needed; this reads as the
+same provider-side WAF behavior as before, just triggered by a different
+subset of request shapes this time. Worth watching whether future ILO
+episodes keep hitting only the contract probes (WAF differentiating by query
+shape) rather than the core checks (WAF blocking the whole origin); if that
+pattern holds, it means the gateway's real traffic is lower-risk from this
+WAF than the monitor's own diagnostic probes are.
+
+**Could not determine:** why this subset of query shapes specifically
+triggered the WAF this time (rate, IP reputation, or something about the
+query parameters themselves is not visible from here), or whether it
+correlates with ILO-side load. Also could not determine, since
+`/api/history` does not carry contract data, whether this exact contract-only
+shape has occurred before cycle 1535 (history only reaches back 48 hours from
+each run, and contract-level detail is only visible in `/api/status` and
+`/api/contracts`, not retained anywhere the routine can see further back).
+
+## 2026-12-01T18:43Z - cycle 1555
+
+**Changed:** ECB `provider_down` -> `healthy`.
+
+**Cycle saw:** ECB recovered already at cycle 1553 (2026-12-01T14:01:22Z),
+two hours after the outage first appeared at cycle 1552. It stayed healthy
+through cycles 1554 and 1555 (current), so the recovery is not a single-cycle
+blip that might still be flapping; it has held for three consecutive cycles
+(6 hours).
+
+**Live recheck (2026-12-01T18:43Z):** `GET
+https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` -> `200`.
+Confirms the monitor's current reading; no disagreement between cycle and
+live state this time.
+
+**Classification:** `healthy` per the monitor, both gateway and direct paths
+passing. The prior outage was `provider_down` (both paths failing the same
+way), so this closes as a provider-side blip with no gateway code involved.
+
+**History:** single-cycle outage (cycle 1552 only), resolved by 1553, no
+recurrence since. Closing the open item from the previous entry.
+
+**Recommended action:** none. Treat as closed; re-open only if ECB fails
+again.
+
+**Could not determine:** the root cause on ECB's side (no status page
+checked); not needed since the outage already cleared before this run
+started.
+
+No other endpoint changed status in the cycles since the last run (1553-1555
+all healthy except the ECB row above). `/api/contracts` showed only the known
+cosmetic `encoding:structure_xml` charset/version attribute order flip, this
+time for ABS and ILO, verdict unchanged at `ok` -> not an incident.
+
+## 2026-12-01T12:44Z - cycle 1552
+
+**Changed:** three things since the last recorded state (cycle 1549, all twelve
+endpoints healthy), found by scanning `/api/history?hours=48` across cycles
+1550-1552.
+
+1. ECB: `healthy` -> `provider_down`, first seen at cycle 1552 (the current
+   cycle), still failing at the moment of this run. This is explicitly called
+   out in this skill as no longer a known failure pattern (the old
+   `HTTP 406 from provider` issue was fixed and ECB has been healthy since
+   cycle 43), so this is news, not a repeat.
+2. IMF: `healthy` -> `degraded` at cycle 1551, recovered by 1552. Both-path
+   401, matching the chronic single-cycle 401 episode already tracked in
+   `open_items` (prior occurrences: cycle 1458, cycle 1542).
+3. ESTAT: `healthy` -> `gateway_issue` at cycle 1551, recovered by 1552.
+   `failing: ['gateway metadata: Error:']`, the chronic empty-error-message
+   bug (`tools/sdmx_tools.py`, `except Exception as e: return {"error": str(e), ...}`
+   around lines 208-210), last traced on ESTAT at cycle 1467.
+
+**ECB - cycle saw:** `failing: ["gateway metadata: Error: Server error '503
+Service Temporarily Unavailable' for url 'https://data-api.ecb.europa.eu/service/dataflow/ECB/a...",
+"direct metadata: HTTP 503", "direct data: HTTP 503"]`. Both gateway and
+direct paths failed with the same 503.
+
+**ECB - live recheck (2026-12-01T12:44Z):** `GET
+https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest?references=none`
+-> `503`. `GET https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A`
+-> `503`. Even the bare service root (`https://data-api.ecb.europa.eu/service/`)
+returned `503`. In the same window, OECD's direct dataflow listing answered
+`200` normally, ruling out a network problem on this routine's side. ECB is
+genuinely down right now, not a transient blip that already cleared.
+
+**ECB - classification:** `provider_down` per the monitor (both gateway and
+direct paths fail the same way) -> provider-side, theirs to fix, nothing
+indicated in our code.
+
+**ECB - history:** brand new. No ECB failure anywhere in the 48-hour history
+window before cycle 1552, and no prior ECB entry in this report since the
+fixed `406` issue closed before cycle 43.
+
+**ECB - recommended action:** watch the next cycle. If ECB is still down then,
+treat it as a genuine multi-cycle outage on their side rather than a one-off
+503, since 503 from a provider's edge during a deploy or maintenance window is
+plausible but unconfirmed.
+
+**IMF - cycle saw:** `failing: ['gateway data: probe status: error; HTTP 401
+from provider.', 'direct metadata: HTTP 401', 'direct data: HTTP 401']` at
+cycle 1551, cleared by 1552 (confirmed healthy in both the history series and
+a live recheck of IMF's dataflow listing, which returned `200`).
+
+**IMF - classification:** `degraded` at the time, both paths affected ->
+provider-side, same shape as the two prior episodes.
+
+**IMF - history:** third occurrence of this pattern (cycle 1458, cycle 1542,
+now cycle 1551). The gap from 1542 to 1551 is about 18 hours, closer together
+than the roughly 7-day gap between the first two occurrences.
+
+**IMF - recommended action:** no code change yet, but the shrinking gap
+between occurrences is worth tracking. If a fourth occurrence lands within
+days rather than weeks, that would support looking at IMF's rate-limit or
+auth-token refresh behavior rather than continuing to treat each one as an
+isolated blip.
+
+**ESTAT - cycle saw:** `failing: ['gateway metadata: Error:']` at cycle 1551,
+cleared by 1552 (confirmed healthy in history and a live recheck of ESTAT's
+dataflow listing, `200` in 34.3s).
+
+**ESTAT - classification:** `gateway_issue` -> ours. The empty message after
+`Error:` is the known bug where `tools/sdmx_tools.py` catches a bare
+`Exception` and returns `str(e)`, which is empty for some exception types.
+This is not the `list_dataflows` 60s timeout pattern (different failing
+signature, "gateway metadata" not "gateway data", and it only ran one cycle
+here instead of the usual two or more).
+
+**ESTAT - history:** recurrence of the chronic empty-error bug, last traced at
+cycle 1467 (about 84 cycles / a week ago). Still unfixed.
+
+**ESTAT - recommended action:** unchanged recommendation from prior runs: log
+`repr(e)` or `type(e).__name__` instead of bare `str(e)` in the exception
+handler so a future occurrence actually says what failed.
+
+**Contracts:** no `broken` or new `capability_appeared` verdicts. The
+`/api/contracts` `changes` array (computed against the immediately preceding
+cycle, not against cycle 1549) shows the IMF 401->200 recovery reflected
+across its assertions, and ILO's `encoding:structure_xml` charset/version
+attribute order flipped again (cosmetic, verdict stays `ok`, same pattern
+noted in prior runs). STATSNZ `auth:listing` is still `capability_appeared`,
+unchanged, not re-reported as new.
+
+**Could not determine:** whether ECB's 503 is a deploy/maintenance window or
+the start of a longer outage; only one cycle of data exists at the time of
+this run.
+
+## 2026-12-01T00:44Z - cycle 1546
+
+**Changed:** ILO `healthy` -> `degraded` (cycle 1546, compared against the last recorded state at cycle 1543). Cycles 1544 and 1545 in between both show `healthy`, so this is a fresh single-cycle occurrence, not something that was already building.
+
+**Cycle saw:** `failing: ['direct metadata: HTTP 403', 'direct data: HTTP 403', 'direct json: HTTP 403']`. Gateway metadata and gateway data both passed (`ok: true`, 9013ms and 8735ms respectively, 120 observations, no errors). Direct metadata, direct data, and direct json all returned `HTTP 403` in under 900ms each. The contract check cascaded from the same block: `constraint:availableconstraint` and all seven `references:*` assertions flipped to `verdict: broken` because their direct-path probes also got 403 instead of the expected 200/500 -> this is the same root cause surfacing eight times in the contract matrix, not eight independent contract regressions.
+
+**Live recheck (2026-12-01T00:44Z):** direct metadata (`GET /dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`), direct data (`GET /data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`), and the same URL with the SDMx-JSON `Accept` header all returned `200`, including on three repeated metadata requests a second apart. Other providers (ECB, OECD, Stats NZ) answered normally in the same window, ruling out a network-wide problem on this routine's side. So the 403 had already cleared by recheck time, same as every prior occurrence of this signature.
+
+**Classification:** `degraded` per the monitor (gateway path healthy, direct path failing) -> provider-side, matches the long-standing ILO Cloudflare/WAF-shaped 403 pattern, not a gateway bug. Nothing here points at `tools/sdmx_tools.py` or any gateway code path; the gateway's own request to ILO succeeded throughout.
+
+**History:** this is the same chronic pattern tracked in prior runs' `open_items`, with earlier occurrences at cycles 1486, 1510, 1522, 1532, 1534, and 1534-1537 (closed clean at 1535-1537), each recovering within one to two cycles. This is now the next occurrence in that series; it recovered within the same cycle the live recheck ran.
+
+**Recommended action:** none. This fits the established recovery window exactly (single cycle, already clear by recheck) and the previous run explicitly flagged "continue treating a fresh 403 as news," which this entry does. No code or config change indicated.
+
+**Could not determine:** what triggers ILO's WAF to block the direct path intermittently while leaving the gateway path untouched; the routine has no visibility into ILO's edge/WAF logs, only the pattern of when it fires and clears.
+
+## 2026-11-30T18:43Z - cycle 1543
+
+**Changed:** two things since the last run (cycle 1540, compared via `/api/history?hours=48` across cycles 1540-1543).
+
+1. ESTAT: `gateway_issue` -> `healthy`, but the episode ran three consecutive cycles (1540, 1541, 1542) before clearing at 1543 -> this is the escalation condition the previous entry flagged in advance ("if this starts running three or more consecutive cycles, that would be new and worth escalating").
+2. IMF: `healthy` -> `gateway_issue` (single cycle, 1542) -> `healthy` (1543). Both-path 401, a recurrence of the pattern already seen once at cycle 1458.
+
+**ESTAT:**
+
+**Cycle saw:** `failing` at 1540-1542 was the same single check each time: `gateway metadata: tool call list_dataflows timed out after 60.0s`. Direct metadata, direct data, and gateway data all passed throughout; direct json is skipped by design. Cycle 1543 shows `failing: []`, all checks passing. No contract assertion broke or appeared across any of these cycles.
+
+**Live recheck (2026-11-30T18:43Z):** direct `GET .../dataflow/ESTAT/all/latest` returned `200` in 34.6s for 38.5MB -> essentially the same shape as the 32.3s and 31.4s transfers measured during the 1536-1537 and 1524-1525 rechecks, so the live provider still looks like "large, slow bulk listing," not "ESTAT down." Could not recheck the gateway's own `list_dataflows` call: `sdmx-mcp-gateway-production.up.railway.app` is not on this routine's network allowlist.
+
+**Classification:** `gateway_issue` per the monitor. Still fits the known "call-deadline fires under load, then recovers" shape rather than a new defect, but the duration is new: every prior occurrence on record (54-55, 1524-1525, 1536-1537) cleared within exactly two cycles, and this one took three. That is the first time this specific pattern has run longer than two cycles.
+
+**History:** fourth occurrence of this signature (54-55, 1524-1525, 1536-1537, now 1540-1542), and the first to run a third consecutive cycle before clearing.
+
+**Recommended action:** no code change yet -> one extra cycle with the live transfer time unchanged (34.6s, in line with prior rechecks) still points at load-dependent slowness rather than a regression. But treat the next occurrence as a trend check: if a fifth occurrence also runs three-plus cycles, this has moved from "occasional two-cycle blip" to "duration is creeping up," which would justify raising the call deadline or asking the gateway to paginate the bulk listing instead of fetching it whole.
+
+**Could not determine:** whether the extra cycle this time reflects heavier load on Eurostat's side at that specific window, or just variance in an inherently slow, un-paginated 38MB transfer: the routine has no visibility into ESTAT's own operational calendar and only three prior data points to compare against.
+
+**IMF:**
+
+**Cycle saw:** cycle 1542 failing: `gateway metadata: Error: Client error '401 Unauthorized' for url 'https://api.imf.org/external/sdmx/2.1/dataflow/IMF.STA/all/latest'` and `gateway data: probe status: error; HTTP 401 from provider.` Both gateway-path checks failed with 401; cycles 1540, 1541, and 1543 all show `failing: []`. The contract diff for this run (`/api/contracts` `changes`) independently shows the same episode: six IMF assertions (`encoding:structure_xml`, `references:all/children/descendants/parents/parentsandsiblings`) moved `was: "401"` -> `now: "200"`, all `verdict: ok` at the current cycle.
+
+**Live recheck (2026-11-30T18:43Z):** direct `GET .../dataflow/IMF.STA/all/latest` returned `200` in 0.67s. Clean now, consistent with the monitor's own 1543 reading.
+
+**Classification:** `gateway_issue` per the monitor (both gateway-path checks failed; nothing here says the direct/provider path was down at 1542, since no direct check failed and the live recheck now is clean). This matches the one prior episode on record (cycle 1458, resolved by 1459): a transient 401 against IMF's API, self-resolving within one cycle, not a sustained outage.
+
+**History:** second occurrence of this exact shape (both-path 401, one cycle, clean recovery), the first since cycle 1458-1459.
+
+**Recommended action:** none. One-cycle 401 episodes against IMF have now happened twice and resolved both times without intervention; continue treating a fresh one as news rather than filing on every occurrence, but a third occurrence closer in time to this one (rather than ~1080 cycles apart) would be worth a closer look at whatever credential or rate limit IMF's API is enforcing.
+
+**Could not determine:** whether the 401 at 1542 was IMF-side (a transient auth/rate-limit bounce) or some other gateway-side credential issue, since the routine cannot see IMF's provider-side logs and the direct path checks at 1542 did not probe the same dataflow in a way that would isolate it.
+
+## 2026-11-30T12:45Z - cycle 1540
+
+**Changed:** ESTAT flapped: `gateway_issue` (cycles 1536-1537, reported in the previous entry) -> `healthy` (cycles 1538-1539, closed clean as predicted) -> `gateway_issue` again (cycle 1540, new occurrence, first cycle). Net status at this run matches net status at the last run (both `gateway_issue`), so the previous entry's open item is being updated rather than closed.
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT healthy at 1538 and 1539, then `gateway_issue` at 1540 with the same single failing check as before: `gateway metadata: tool call list_dataflows timed out after 60.0s`. Direct metadata, direct data, and gateway data all passed at 1540; direct json is skipped by design. No contract assertions broke or appeared; `/api/contracts` `changes` is empty and the matrix shows no `broken` or new `capability_appeared` rows this cycle.
+
+**Live recheck (2026-11-30T12:44Z):** direct `GET .../dataflow/ESTAT/all/latest` (the bulk dataflow listing that `list_dataflows` has to fetch and parse) returned `200` in 32.3s for 38.5MB, essentially identical to the 31.4s/38.5MB seen during the 1536-1537 episode. Same shape: a large, slow bulk listing that outruns the gateway's 60s call deadline under load, not ESTAT being down. Could not recheck the gateway's own `list_dataflows` tool call directly: `sdmx-mcp-gateway-production.up.railway.app` is not on this routine's network allowlist.
+
+**Classification:** `gateway_issue` per the monitor, matching the already-known "ESTAT `list_dataflows` times out at 60s under load, then recovers" pattern (our own call-deadline firing, working as designed), not a new defect. This is the third time this exact shape has recurred in the last ~16 cycles (1524-1525, 1536-1537, now 1540), each closing clean within one to two cycles.
+
+**History:** cycle 1 of a fresh occurrence as of 1540; the prior occurrence (1536-1537) closed clean exactly as predicted in the previous entry's open item.
+
+**Recommended action:** watch cycle 1541 (due ~14:01Z); re-close if clean. No code change recommended; the pattern continues to match "working as designed" rather than a capacity ceiling. If this starts running three or more consecutive cycles, that would be new and worth escalating as a possible regression in call-deadline sizing or provider-side slowdown.
+
+**Could not determine:** whether this specific recurrence has any relation to Eurostat-side load at the time (e.g. a scheduled bulk publication), since the routine has no visibility into ESTAT's own operational calendar.
+
+## 2026-11-30T06:43Z - cycle 1537
+
+**Changed:** two endpoints moved off `healthy` state since the last run (cycle 1534): ESTAT `healthy` -> `gateway_issue` (new, not yet recovered as of this cycle), and ILO `degraded` -> `healthy` (recovered, closing out the open item from the previous entry).
+
+**ESTAT:**
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT `healthy` through cycle 1535, then `gateway_issue` at both 1536 and 1537, each with the same single failing check: `gateway metadata: tool call list_dataflows timed out after 60.0s`. Direct metadata, direct data, and gateway data all passed in both cycles; direct json is skipped by design (Eurostat returns 406 for SDMx-JSON). No contract assertions broke.
+
+**Live recheck (2026-11-30T06:43Z):** direct `GET .../dataflow/ESTAT/all/latest` (the bulk dataflow listing `list_dataflows` has to fetch and parse) returned `200` but took 31.4s and 38.5MB just for the HTTP transfer, before any gateway-side parsing. This is consistent with the call-deadline firing under load rather than ESTAT being down: direct metadata/data checks (small, single-dataflow requests) answered quickly and cleanly in both failing cycles, and the gateway path's own data check also passed. Could not recheck the gateway's `list_dataflows` tool call directly: `sdmx-mcp-gateway-production.up.railway.app` (the deployed gateway's MCP endpoint, per `monitor/main.py`) is not on this routine's network allowlist.
+
+**Classification:** `gateway_issue` per the monitor, but matches the already-known pattern of "ESTAT `list_dataflows` times out at 60s under load, then recovers... our own call deadline firing, working as designed" rather than a new defect. Nothing here points at gateway code being wrong; the bulk listing is just large and slow against this provider.
+
+**History:** this is a fresh occurrence of the same signature seen at cycles 1524-1525 (closed clean by 1526) and, further back, at cycles 54-55. That prior occurrence also ran exactly two cycles before clearing, so two cycles so far here (1536, 1537) is the same shape, not an escalation. Not yet recovered as of 1537; next cycle (due ~08:01Z) will show whether it clears on the same timeline.
+
+**Recommended action:** none yet. Watch cycle 1538; if it clears, re-close as another instance of the known pattern. If it runs a third consecutive cycle (something the history has not shown before), escalate from "known timeout pattern" to "ESTAT's bulk listing may need a longer budget or server-side pagination."
+
+**Could not determine:** whether the gateway's own `list_dataflows` call is adding meaningful overhead on top of the ~31s raw transfer observed directly, since the gateway's MCP endpoint is unreachable from this routine's network.
+
+**ILO:**
+
+**Changed:** `degraded` -> `healthy`. The previous entry (cycle 1534) left this open, watching for whether the 403 pattern recurred within one more cycle as it had just done. `/api/history` shows cycles 1535, 1536, and 1537 all clean (`failing: []`).
+
+**Classification:** resolved. Same chronic Cloudflare/WAF-shaped 403 pattern on ILO's direct endpoint as cycles 1486, 1510, 1522, and 1532/1534 (each recovering within one to two cycles). Three consecutive clean cycles since 1534 is in line with every prior occurrence; no sign yet of the frequency increase the previous entry flagged as the thing to watch for.
+
+**Recommended action:** close this occurrence. Continue treating a fresh 403 as news rather than assuming the pattern is now permanent.
+
+**Could not determine:** nothing new; the previous entry's open question about root cause (WAF/rate-shaping specifics) remains unanswered and unaffected by this recovery.
+
+**Open items carried forward (unchanged, not re-reported as new):** ILO bulk-listing 500 at cycle 1528 (closed); OECD direct-JSON 500 pattern (closed, no recurrence through 1537); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; still unfixed); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present); IMF single-cycle 401 episode at cycle 1458 (no recurrence); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); the cosmetic `encoding:structure_xml` charset/version order flip on ABS and OECD this cycle (verdict stays `ok`, not an incident); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: not re-counted this run; not actioned by this read-only routine.
+
+## 2026-11-30T00:43Z - cycle 1534
+
+**Changed:** ILO `healthy` -> `degraded`, with an intermediate recovery. Last run's state file recorded cycle 1531 with ILO `healthy` and all others `healthy`. `/api/history?hours=48` shows ILO went `degraded` at cycle 1532, recovered to `healthy` at cycle 1533, then went `degraded` again at the newest cycle, 1534. No other endpoint moved off `healthy` anywhere in the 1532-1534 window.
+
+**Cycle saw:** cycle 1532 failing `["direct metadata: HTTP 403", "direct data: HTTP 403", "direct json: HTTP 403"]` (gateway path healthy throughout). Cycle 1534 failing `["direct metadata: HTTP 403", "direct data: HTTP 403"]` (direct json and both gateway checks passed this time). `/api/status` at cycle 1534 also lists eight contract assertions as `broken` for ILO (`auth:listing`, `constraint:availableconstraint`, `errors:missing_artefact`, `references:all`, `references:contentconstraint`, `references:descendants`, `references:parents`, `references:parentsandsiblings`) and `/api/contracts` `changes` shows each as a `was` 200/404/500/400 -> `now` 403 pair. All eight are the same root cause: every contract check that hits the direct path got the same 403 the plain metadata/data checks got, not eight independent breakages.
+
+**Live recheck (2026-11-30T00:43Z, ~42 minutes after cycle 1534 started):** `GET https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` (the exact direct-metadata check URL from `monitor/endpoints_config.py`) -> `200` in 0.8s. `GET https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1` (the exact direct-data check URL) -> `200` in 1.8s. Three repeated calls to `/rest/dataflow/ILO` all returned `200`. ECB answered `200` on an unrelated spot check in the same window, ruling out a problem on this routine's own network path. The 403 is already gone again by the time of this recheck.
+
+**Classification:** `degraded` per the monitor (mixed: direct path failing, gateway path healthy). This is the known chronic Cloudflare/WAF-shaped 403 pattern on ILO's direct endpoint (prior occurrences: cycles 1486, 1510, 1522, each recovered within one to two cycles, and closed in the cycle-1531 entry as "no recurrence through 1531; treat a fresh occurrence as news"). It is provider-side: ILO's edge is intermittently blocking direct requests from the monitor, not a gateway defect, since the gateway path kept working in both degraded cycles.
+
+**History:** fresh occurrence of a known pattern, new as of cycle 1532, not seen in the preceding 1486-1531 history at all. It recovered once already (cycle 1533) and recurred within one cycle (1534), which is a tighter flap than the prior three occurrences (each of which recovered and then stayed clean for dozens of cycles). Worth watching for whether this becomes a higher-frequency pattern rather than an isolated blip, but one recurrence within six hours is not yet enough to call that a trend.
+
+**Recommended action:** none yet. Re-close if cycle 1535 (due ~02:01Z) comes back clean, as the prior three occurrences did. If a fourth clean-then-403-again cycle appears within the next day, escalate from "known flapping pattern" to "frequency has increased" and consider whether the gateway's own ILO direct calls need the same retry/backoff treatment `tools/sdmx_tools.py` already applies elsewhere.
+
+**Could not determine:** why ILO's edge/WAF intermittently 403s the monitor's direct requests specifically (user-agent, IP reputation, or rate shaping are all plausible; nothing in the response bodies the monitor logs distinguishes between them).
+
+**Open items carried forward (unchanged, not re-reported as new):** ILO bulk-listing 500 at cycle 1528 (closed, no recurrence through 1534); ESTAT `list_dataflows` timeout streak at 1524-1525 (closed, no recurrence); OECD direct-JSON 500 pattern (closed, no recurrence); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; still unfixed); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed via `/api/contracts` this run); IMF single-cycle 401 episode at cycle 1458 (no recurrence); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run - ILO's degraded state this run shows in both `/api/status` and `/api/history` since it has real check failures, not a contract-only signal); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: not re-counted this run (last known count 162, well above the 20 the skill flags for pruning); not actioned by this read-only routine.
+
+## 2026-11-29T18:42Z - cycle 1531
+
+**Changed:** ILO `gateway_issue` -> `healthy` (recovered). Last run's state file recorded cycle 1528 with ILO `gateway_issue` and all others `healthy`. `/api/history?hours=48` for cycles 1529-1531 confirms no other endpoint moved off `healthy` in that window; OECD's 1521/1523 degraded cycles and ESTAT's 1524/1525 streak are both from before cycle 1528 and were already closed in the previous entry.
+
+**Cycle saw:** ILO read `failing: []` at cycles 1529, 1530, and 1531 - three clean cycles immediately after the single `gateway metadata: Error: Server error '500 Internal Server Error' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'` at cycle 1528. The previous entry's watch cycle (due ~14:01Z, i.e. cycle 1529) came back clean on the first try, and it has stayed clean for two more cycles since.
+
+**Live recheck (2026-11-29T18:42Z):** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` -> `200` in 3.3s. The bulk dataflow listing that threw the 500 at cycle 1528 now answers normally.
+
+**Classification:** resolved. The previous entry classified this as `gateway_issue` by the monitor's own label but flagged it as more likely a provider-side limit on the bulk listing than a defect in our code, since the heavier `/dataflow/ILO/all/latest` call and the direct check's single-dataflow call are not the same request. The one-cycle-only lifespan confirms the "transient provider hiccup" reading over "standing capacity ceiling": a ceiling would have kept failing at the same request shape, not cleared on the very next cycle.
+
+**History:** new at cycle 1528, resolved by cycle 1529, confirmed still clear at 1530 and 1531. No recurrence of this specific bulk-listing-500 signature. The chronic ILO Cloudflare/WAF-shaped 403 pattern (cycles 1486, 1510, 1522) is a separate, already-closed signature and has not recurred either.
+
+**Recommended action:** none. Close this item; no code change indicated. If `/dataflow/ILO/all/latest` throws 500 again, treat it as a fresh occurrence of a now-known transient pattern rather than escalating immediately to a code investigation.
+
+**Could not determine:** nothing outstanding on this item. The previous entry's open question (one-off hiccup vs. capacity ceiling) is answered: one-off.
+
+**Contract changes:** none in `/api/contracts` `changes`. The only non-`ok` contract row in the full matrix is STATSNZ `auth:listing` (`capability_appeared`, open since cycle 60, unchanged). No `broken` rows.
+
+**Open items carried forward (unchanged, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1531); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present); BIS/ILO/IMF `references:contentconstraint` reads `ignored` when otherwise healthy (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: not re-counted this run (last known count 162, well above the 20 the skill flags for pruning); not actioned by this read-only routine.
+
+## 2026-11-29T12:43Z - cycle 1528
+
+**Changed:** ESTAT `gateway_issue` -> `healthy` (recovered, confirmed across three consecutive cycles); ILO `healthy` -> `gateway_issue` (new). Last run's state file recorded cycle 1525 with ESTAT `gateway_issue` and all others `healthy`. `/api/history?hours=48` for cycles 1526-1528 confirms no other endpoint moved off `healthy` in that window.
+
+**Cycle saw (ESTAT, recovery):** cycles 1526, 1527, and 1528 all show `failing: []` for ESTAT - three clean cycles after the two-cycle timeout streak (1524, 1525) the previous entry flagged for escalation. It did not escalate; `list_dataflows` is back under budget.
+
+**Cycle saw (ILO, new):** cycle 1528 `failing: ["gateway metadata: Error: Server error '500 Internal Server Error' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'"]`. Gateway data, direct metadata, direct data, and direct json all passed in the same cycle; direct metadata specifically queries a single dataflow (`/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` per `monitor/endpoints_config.py`), while the gateway metadata check deliberately bypasses cache and asks for every ILO dataflow at once (`/dataflow/ILO/all/latest`) - a different, heavier request, not the same operation re-run on two paths.
+
+**Live recheck (2026-11-29T12:43Z, same cycle):** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` -> `500` in 1.8s, same shape as the cycle recorded. `GET https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` (the direct check's actual URL) -> `200` in 1.0s, confirming the split is real right now, not a stale cycle. All other 11 endpoints read `healthy` in this same cycle, which rules out a problem on this routine's own network path.
+
+**Classification:** `gateway_issue` per the monitor (direct path OK, gateway path failing). Taken at face value this reads as "ours," but the two checks are not asking the provider the same question: the gateway path's `list_dataflows` call fetches ILO's entire dataflow catalog in one request, something the direct check never attempts. This looks more like a provider-side limit on bulk listing than a defect in gateway code, but there is nothing in `tools/sdmx_tools.py` to point at either way from here.
+
+**History:** this is a new failure signature for ILO, distinct from the chronic Cloudflare/WAF-shaped 403 pattern (last occurrences: cycles 1486, 1510, 1522, each recovered within one to two cycles). No prior `/dataflow/ILO/all/latest` 500 appears in the 48-hour window.
+
+**Recommended action:** watch the next cycle (due ~14:01Z). If the bulk-listing 500 persists or recurs, it is worth checking whether ILO's catalog has grown past whatever the provider can serve in one response, and whether `list_dataflows` should paginate or fall back for ILO specifically.
+
+**Could not determine:** whether this is a one-off provider hiccup on the bulk endpoint or the start of a standing limitation; one cycle plus one live recheck is not enough to tell apart a transient 500 from a capacity ceiling that will keep recurring.
+
+**Contract changes:** none in `/api/contracts` `changes`. The only non-`ok` contract rows in the full matrix are STATSNZ `auth:listing` (`capability_appeared`, open since cycle 60, unchanged), and BIS/ILO/IMF `references:contentconstraint` (`ignored`, architectural, unchanged). No `broken` rows.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1528); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present); BIS/ILO/IMF `references:contentconstraint` reads `ignored` when otherwise healthy (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented; ESTAT's two-cycle timeout streak from the previous entry closed clean, no escalation needed. `claude/` triage branches on origin: not re-counted this run (last known count 162, well above the 20 the skill flags for pruning); not actioned by this read-only routine.
+
+## 2026-11-29T06:45Z - cycle 1525
+
+**Changed:** ESTAT `healthy` -> `gateway_issue`, now two consecutive cycles (1524, 1525); OECD `healthy` -> `degraded` -> `healthy` (flapped between runs, cycle 1523 only); ILO `degraded` -> `healthy` (recovered, as anticipated in the previous entry). Last run's state file recorded cycle 1522 with ILO `degraded` and all others `healthy`. `/api/history?hours=48` for cycles 1523-1525 shows these three changes; no other endpoint moved off `healthy` in that window.
+
+**Cycle saw (ESTAT, 1524 and 1525):** `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]` at both cycles, 4 hours apart. Gateway data, direct metadata, and direct data all passed both times; direct json stays `skipped` by design (Eurostat returns 406 for SDMx-JSON).
+
+**Cycle saw (OECD, 1523):** `failing: ["direct json: HTTP 500"]`. Recovered by 1524 and still healthy at 1525. All other OECD checks passed throughout.
+
+**Cycle saw (ILO, resolved):** cycle 1522 (last run's newest cycle) was `degraded` on `gateway data: probe status: error; HTTP 403` and `direct metadata: HTTP 403`. History shows it already clear at cycle 1523 and healthy through 1524 and 1525 - exactly the recovery the previous entry's live recheck predicted.
+
+**Live recheck (2026-11-29T06:44Z, ~40 min after cycle 1525 finished):** direct ESTAT (`GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT`) -> `200`, but took 33.0s, well above its own cycle-1525 recorded latency of 719ms and close to half the gateway's 60s budget for a tool that needs more than one round trip. This agrees with the cycle's classification (direct path still succeeds) but adds live evidence that ESTAT itself is genuinely slow right now, not just that our deadline is tight. Direct OECD json and direct ILO metadata both answered normally and quickly (under 3s each) in the same window, which rules out a problem on this routine's own network path - the slowness is specific to ESTAT. No gateway-side recheck tool is available in this environment, so the gateway path itself (the one actually timing out) could not be re-probed directly; see "Could not determine" below.
+
+**Classification:** ESTAT is `gateway_issue` (direct path OK, gateway path failing - ours by definition), and matches the long-documented 60s call-deadline timeout on `list_dataflows` under provider load, previously treated as working-as-designed. OECD was `degraded` at cycle 1523 (direct-path-only HTTP 500, provider-side), matching its own previously-closed pattern; the skill's own open item said to treat a fresh occurrence as news, so it is recorded as such even though it already self-resolved. ILO's recovery confirms `degraded` was transient WAF-shaped 403, as classified last run.
+
+**History:** ESTAT's chronic timeout has previously always cleared within one cycle (1510->1511, 1515->1516). This is the first time in the window covered by this log that it has failed for two consecutive sampled cycles in a row (1524 and 1525), meaning at least 4 hours of elevated load/timeouts on the gateway's `list_dataflows` path for ESTAT, not a single blip. OECD's direct-json HTTP 500 recurred after being closed out in the cycle-1516 entry (closed through 1522); this is exactly the "fresh occurrence" that entry said to treat as news, though it was a single cycle this time. ILO's 403 pattern continues its established chronic cadence (prior: 1486, 1510, 1522), each recovering within one to two cycles, including this one.
+
+**Recommended action:** watch ESTAT specifically at the next cycle (due ~08:01Z). If `list_dataflows` is still timing out then, this becomes a three-consecutive-cycle streak, which would be new territory for this chronic pattern and worth treating as a possible real provider-side degradation (or a gateway deadline that is now too tight) rather than routine load. No action needed for OECD or ILO; both are closed single/already-resolved episodes consistent with prior history.
+
+**Could not determine:** whether ESTAT's `list_dataflows` gateway call is failing because of provider-side slowness alone (the live recheck's 33s direct listing is consistent with this) or because the gateway's own call sequence adds enough overhead to tip a slow-but-successful provider response over the 60s budget; this routine has no gateway-side recheck tool, only the direct-provider URL, so the two cannot be distinguished from here.
+
+**Contract changes:** one entry in `/api/contracts` `changes`, OECD `encoding:structure_xml` charset/version order flip (verdict `ok`) - the known cosmetic flip, not an incident. The only non-`ok` contract rows in the full matrix are STATSNZ `auth:listing` (`capability_appeared`, open since cycle 60, not new) and BIS/ILO/IMF `references:contentconstraint` (`ignored`, architectural, unchanged). No `broken` rows.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1525); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present); BIS/ILO/IMF `references:contentconstraint` reads `ignored` when otherwise healthy (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented; **escalation watch, new this run:** ESTAT `list_dataflows` timeout now two consecutive cycles (1524, 1525) instead of its usual single-cycle blip - escalate if cycle 1526 (due ~08:01Z) is still non-healthy. `claude/` triage branches on origin: not re-counted this run (last known count 162, well above the 20 the skill flags for pruning); not actioned by this read-only routine.
+
+## 2026-11-29T00:43Z - cycle 1522
+
+**Changed:** ILO `healthy` -> `degraded`. Last run (cycle 1519) had all 12 endpoints `healthy`. `/api/history?hours=48` shows ILO clean at every cycle from 1511 through 1521, with the only other occurrence in the 48-hour window being the already-closed cycle 1510 flap. The degraded reading lands at cycle 1522, the newest cycle, which is also the newest cycle in this run's own `/api/status`.
+
+**Cycle saw:** `failing: ["gateway data: probe status: error; HTTP 403 from provider.", "direct metadata: HTTP 403"]`. Gateway metadata, direct data (119 obs returned), and direct json all passed in the same cycle. `/api/contracts` shows 10 of 12 ILO assertions moved to `broken` this cycle (`auth:listing`, `constraint:availableconstraint`, `errors:missing_artefact`, and all seven `references:*` variants), all with `observed: 403` where they previously read `200`/`404`/`500`; `encoding:structure_xml` reads `skipped` ("HTTP 403; encoding not judged"); `dialect:sdmx3` stays `ok` since 403 still satisfies its "not 200" expectation.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` (the exact direct-metadata URL the cycle recorded as 403) -> `200` at 2026-11-29T00:43Z, about 40 minutes after the cycle finished. This disagrees with the cycle's reading and agrees with cycle 1522's own gateway-metadata check, which passed. ECB and OECD direct checks both answered normally in the same window, ruling out a problem on this routine's own network path.
+
+**Classification:** `degraded` per the monitor (provider-side; mixed failures). This matches the long-documented chronic Cloudflare/WAF-shaped 403 pattern on ILO (last occurrence cycle 1486, recovered by 1487; a narrower gateway-path-only recurrence at cycle 1510, recovered by 1511), but this occurrence is wider than either prior one: it hit the direct path (`direct metadata: HTTP 403`) in addition to the gateway data path, which is the "both-paths-at-once" shape earlier entries flagged as worth escalating if it recurred. The live recheck shows it already cleared on the direct path, consistent with a transient WAF block rather than a sustained provider outage or a gateway code defect.
+
+**History:** ILO has now flapped on this 403 pattern three times in the 48-hour window covered by `/api/history` (cycle 1486 per prior entries, cycle 1510, cycle 1522), each recovering within one to two cycles. The gap from 1510 to 1522 is 12 cycles (~24 hours), tighter than the ~48-hour gap from 1486 to 1510. Worth watching for further tightening.
+
+**Recommended action:** none beyond watching, since the live recheck already shows recovery on the direct path. Escalate only if the next scheduled cycle (due ~02:01Z) still shows ILO non-healthy, or if this both-paths shape recurs again within the next few cycles.
+
+**Could not determine:** whether the gateway's data path (reported as `HTTP 403 from provider`, i.e. provider-side via the gateway's own probe) had already cleared at the same moment as the direct path; this routine has no gateway-side recheck tool, only the direct-provider URL.
+
+**Contract changes:** 14 entries in `/api/contracts` `changes` this cycle. Twelve are the ILO breaks described above. The other two are the known cosmetic `encoding:structure_xml` charset/version order flip on ABS and OECD (`was`/`now` just reorder `charset=utf-8` and `version=2.1`), verdict stays `ok` both times, not an incident.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); OECD direct SDMx-JSON HTTP 500 episode from cycle 1516's live recheck (closed, no recurrence through 1522); ESTAT `list_dataflows` 60s timeout pattern (no new occurrence through 1522); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1522); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` when the endpoint is otherwise healthy (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run - this cycle's ILO case shows in both `/api/status` and `/api/history` since the checks themselves also failed); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: 162 as of last run, not re-counted this run, still well above the 20 the skill flags for pruning, not actioned by this read-only routine.
+
+## 2026-11-28T12:44Z - cycle 1516
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (flapped between runs); OECD `healthy` -> `degraded` -> `healthy` (flapped between runs). Last run (cycle 1513) had all 12 endpoints `healthy`. `/api/history?hours=48` shows both flaps landing at cycle 1515 (2026-11-28T10:01:22Z) and both clear again by this run's own newest cycle, 1516 (2026-11-28T12:01:22Z). No other endpoint changed status in the window 1513-1516.
+
+**Cycle saw (ESTAT, 1515):** `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]`. Gateway data and both direct checks (metadata, data) passed; direct json remains skipped by design (Eurostat returns 406 for SDMx-JSON).
+
+**Cycle saw (OECD, 1515):** `failing: ["direct json: HTTP 500"]`. Gateway metadata, gateway data, direct metadata, and direct data all passed in the same cycle, so only the direct SDMx-JSON channel was affected.
+
+**Live recheck (2026-11-28T12:44Z, ~43 min after cycle 1516 finished):** direct ESTAT listing (`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none`) -> `200` in ~31s, well under the 60s deadline but slow, consistent with provider load. Direct OECD json (`https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_HICP/FRA.M......?firstNObservations=1` with `Accept: application/vnd.sdmx.data+json;version=2.0.0`) -> `HTTP 500` with body `Internal server error`, on four separate attempts just now, spread over about a minute. The same URL with the default CSV Accept returned `200` immediately, and direct OECD metadata also returned `200`. So this disagrees with the monitor's own cycle 1516 reading of OECD as healthy: the monitor saw the json channel pass at 12:01:22Z, but it is failing again, consistently, by 12:44Z, roughly 43 minutes later. Network sanity: ECB and ILO direct checks both returned `200` in the same window, ruling out a problem on this routine's own network path.
+
+**Classification:** ESTAT was `gateway_issue` at cycle 1515 (direct path OK, gateway path failing - ours by definition), but matches the long-documented 60s call-deadline timeout on `list_dataflows` under provider load; working as designed, not a gateway code defect. OECD was `degraded` at cycle 1515 (direct-path-only failure, provider-side); the live recheck shows the same SDMx-JSON-specific failure recurring right now, after a one-cycle gap where the monitor saw it pass, so this looks like the provider's JSON endpoint being intermittently unstable rather than a single clean blip.
+
+**History:** ESTAT's chronic timeout pattern last occurred at cycle 1510 (recovered by 1511), so this is 5 cycles (~10 hours) later, in line with its usual multi-day-to-day cadence, not clustering tighter. OECD has flapped on its direct data/json channel before (cycle 735: direct data+json HTTP 500; cycle 566: direct data ReadTimeout) but always resolved within one to two cycles; this occurrence's shape (json-only HTTP 500) is closest to the cycle 735 episode. The live recheck showing it still failing after the monitor's cycle 1516 called it healthy is new: no prior entry in this log records the live recheck disagreeing with a just-recovered cycle in this direction (recheck worse than the cycle, rather than better).
+
+**Recommended action:** watch OECD specifically at the next scheduled cycle (due around 14:01Z). If the json channel is still failing then, this stops being a one-cycle blip and should be escalated as a persistent provider-side SDMx-JSON regression on OECD, separate from its historical data-channel flakiness. No action needed for ESTAT beyond the standing chronic-pattern tracking.
+
+**Could not determine:** whether OECD's json endpoint will still be down at the monitor's next cycle, or whether it clears before then; this live recheck is a single snapshot 43 minutes after the monitor's last clean read.
+
+**Contract changes:** one entry in `/api/contracts` `changes`, ILO `encoding:structure_xml` charset/version order flip (verdict `ok`) - the known cosmetic flip, not an incident. The only non-`ok` contract row is STATSNZ `auth:listing` `capability_appeared`, the same standing item open since cycle 60, not new. No `broken` contract rows this cycle, and OECD's own contract matrix at cycle 1516 (its `references:*`, `constraint:*`, etc.) is all `ok` - the json failure above is outside the contract checks, which use the CSV/XML channel.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); ILO chronic Cloudflare/WAF-shaped 403 pattern (no occurrence since cycle 1486); SPC cycle-1486 all-paths 502 outage (closed, no recurrence through 1516); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented; **new this run:** OECD direct SDMx-JSON channel (`Accept: application/vnd.sdmx.data+json;version=2.0.0` on the pinned data probe) failing with HTTP 500 as of this run's own live recheck (2026-11-28T12:44Z), one cycle after the monitor itself last saw it pass - watch the next cycle (1517, due ~14:01Z) to see whether it clears or persists. `claude/` triage branches on origin: 162, unchanged from last run, still well above the 20 the skill flags for pruning; not actioned by this read-only routine.
+
+## 2026-11-28T06:43Z - cycle 1513
+
+**Changed:** ESTAT `gateway_issue` -> `healthy` (recovered); ILO `gateway_issue` -> `healthy` (recovered). Last run (cycle 1510) recorded both as non-healthy and flagged, from its own live recheck, that both looked likely to clear. `/api/history?hours=48` shows both already `healthy` at cycle 1511, two cycles before this run's own cycle 1513, and holding healthy through 1512 and 1513 (3 consecutive clean cycles each). No other endpoint changed status in that window.
+
+**Cycle saw:** `/api/status` at this run (cycle 1513) shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`, `drift: []`. `/api/history?hours=48` for cycles 1505-1513 confirms ESTAT and ILO are each clean on every cycle except 1505 and 1510 respectively (ESTAT) and only 1510 (ILO), with no further occurrence through 1513.
+
+**Live recheck:** direct ESTAT (`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none`) -> `200` in ~32s at 2026-11-28T06:43Z, well under the 60s deadline. Direct ILO (`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`) -> `200` in ~3s. Both agree with the monitor's own cycle 1513 reading.
+
+**Classification:** both were `gateway_issue` at cycle 1510 (direct path OK, gateway path failing - ours by definition), but both matched previously documented chronic patterns rather than new defects: ESTAT's 60s call-deadline timeout on `list_dataflows` under provider load (working as designed), and ILO's chronic Cloudflare/WAF-shaped 403 pattern on the gateway path. This entry closes out that episode for both; nothing to fix in gateway code.
+
+**History:** neither recurred or worsened across the two intervening cycles (1511, 1512). ESTAT's gap between its last two occurrences (cycle 1505 -> 1510, 5 cycles) was tighter than its usual multi-day cadence, as flagged last run; it did not cluster further - no occurrence in 1511-1513 (3 clean cycles since recovery). ILO's recovery matches its own established chronic cadence (prior occurrence cycle 1486, recovered by 1487).
+
+**Recommended action:** none. Continue treating both as the known chronic patterns unless ESTAT's timeout starts recurring on a sub-day cadence again, or ILO's 403 starts hitting the direct path too (the both-paths-at-once shape last seen cycle 1486).
+
+**Could not determine:** nothing outstanding; cycles 1511-1513 plus this run's live recheck all confirm ESTAT and ILO are healthy now.
+
+**Contract changes:** `/api/contracts` `changes` for this cycle is empty. The only non-`ok` contract row is STATSNZ `auth:listing` `capability_appeared`, the same standing item open since cycle 60, not new.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); SPC cycle-1486 all-paths 502 outage (closed, no recurrence through 1513); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1513); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: 162, unchanged from last run, still well above the 20 the skill flags for pruning, not actioned by this read-only routine.
+
+## 2026-11-28T00:44Z - cycle 1510
+
+**Changed:** ESTAT `healthy` -> `gateway_issue`; ILO `healthy` -> `gateway_issue`. Last run (cycle 1507) had all 12 endpoints `healthy`. `/api/history?hours=48` shows cycles 1508 and 1509 both clean for both endpoints, so the failures land for the first time at cycle 1510, the newest cycle at this run; neither has recovered yet by a later cycle, since there isn't one.
+
+**Cycle saw (ESTAT):** `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]`. Gateway data and both live direct checks (metadata, data) passed; direct json remains skipped by design (Eurostat returns 406 for SDMx-JSON). Contracts: 0 broken, 0 informational for ESTAT this cycle.
+
+**Cycle saw (ILO):** `failing: ["gateway metadata: Error: Client error '403 Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'..."]`. Gateway data and all three direct checks (metadata, data, json) passed. Contracts: 0 broken, 0 informational for ILO this cycle.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` (the exact URL the gateway's `list_dataflows` call hit) -> `200` in ~4.7s at 2026-11-28T00:44Z, disagreeing with the cycle's gateway-side 403 and agreeing with the monitor's own direct-path reading. `GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?detail=allstubs` (the bulk listing `list_dataflows` hits) -> `200` in ~7.3s, well under the 60s deadline, consistent with the endpoint being slow under load rather than down. Both ECB and 9 other endpoints were healthy this same cycle, ruling out a network-wide problem on this run's side.
+
+**Classification:** both `gateway_issue` per the monitor (direct path OK, gateway path failing - ours by definition), but both match previously documented chronic patterns rather than new defects. ESTAT: the documented 60s call-deadline timeout on `list_dataflows` under provider load, working as designed. ILO: the chronic Cloudflare/WAF-shaped 403 pattern on the gateway path, last seen cycle 1486 (recovered by 1487); the live recheck's clean 200 on the identical URL supports this being transient/WAF-side rather than a persistent provider or gateway defect.
+
+**History:** both chronic and recurring every few days to weeks. ESTAT last flapped at cycle 1505 (recovered by 1506), so this is 5 cycles (~10 hours) later, tighter than the typical multi-day gap - worth watching if it starts clustering further. ILO last flapped at cycle 1486 (recovered by 1487), 24 cycles (~48 hours) ago, in line with its historical cadence.
+
+**Recommended action:** none beyond watching. Flag as a real escalation only if either endpoint is still non-healthy at the next run, or if ESTAT's timeout starts recurring on a sub-day cadence, or if ILO's 403 starts hitting the direct path too (the both-paths-at-once shape last seen cycle 1486).
+
+**Could not determine:** whether the next scheduled cycle (not yet run as of this check) already shows both endpoints recovered; the live recheck strongly suggests both will clear, but that is not yet confirmed by the monitor's own next cycle.
+
+**Contract changes:** one entry in `/api/contracts` `changes`, OECD `encoding:structure_xml` charset/version order flip (verdict `ok`) - the known cosmetic flip, not an incident. The only non-`ok` contract row is STATSNZ `auth:listing` `capability_appeared`, the same standing item open since cycle 60, not new.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467, still unfixed); SPC cycle-1486 all-paths 502 outage (closed, no recurrence through 1510); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1510); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: 162, unchanged from last run, still well above the 20 the skill flags for pruning, not actioned by this read-only routine.
+
+## 2026-11-27T18:44Z - cycle 1507
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (recovered). Last run (cycle 1504) had all 12 endpoints `healthy`. `/api/history?hours=48` shows the flap landed at cycle 1505 and was already clean again by cycle 1506, so the boundary comparison against this run's cycle 1507 shows no net change, but the flap fell inside the gap between runs.
+
+**Cycle saw:** cycle 1505 `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]`. Cycles 1506 and 1507 both `failing: []`. `/api/status` at this run (cycle 1507) shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`, `drift: []`. All 11 other endpoints stayed healthy through cycle 1505, which rules out a network-wide problem for that window.
+
+**Live recheck:** `GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none` at 2026-11-27T18:43Z -> `200` in ~37s, well under the 60s deadline but slow, consistent with the endpoint being under load rather than broken.
+
+**Classification:** `gateway_issue` per the monitor, but this is the documented 60s call-deadline timeout on `list_dataflows` under provider load (same shape as cycles 1463, 1464, 1467, 1469, 1471, 1484, 1486) - working as designed, not a gateway code defect.
+
+**History:** chronic, recurring every few days. Last tracked occurrence was cycle 1486; no occurrence in cycles 1487-1504 (18 clean cycles) before this one.
+
+**Recommended action:** none. Continue treating this as the known chronic pattern unless it starts clustering tightly or persisting past a single cycle.
+
+**Could not determine:** nothing outstanding; cycles 1506 and 1507 plus this run's live recheck all confirm ESTAT is healthy now.
+
+**Contract changes:** `/api/contracts` `changes` for this cycle has one entry, ILO `encoding:structure_xml` charset/version order flip (verdict `ok`) - the known cosmetic flip, not an incident. The only non-`ok` contract row is STATSNZ `auth:listing` `capability_appeared`, the same standing item open since cycle 60, not new.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467); ILO chronic Cloudflare/WAF-shaped 403 pattern (no occurrence since cycle 1486); SPC cycle-1486 all-paths 502 outage (closed, no recurrence through 1507); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not exercised this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: 162, unchanged from last run, still above the 20 the skill flags for pruning, not actioned by this read-only routine.
+
+## 2026-11-26T06:43Z - cycle 1489
+
+**Changed:** SPC `provider_down` -> `healthy` (recovered); ILO `gateway_issue` -> `healthy` (recovered); ESTAT `gateway_issue` -> `healthy` (recovered). Last run (cycle 1486) recorded all three as non-healthy and already flagged, from its own live recheck, that all three looked recovered. `/api/history?hours=48` shows all three already `healthy` at cycle 1487, two cycles before this run's own cycle 1489, and holding healthy through 1488 and 1489 (3 consecutive clean cycles each).
+
+**Cycle saw:** cycle 1489 `/api/status` shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`, `drift: []`. `/api/contracts` `changes` for this cycle has one entry, OECD `encoding:structure_xml` charset/version order flip (verdict `ok`) - the known cosmetic flip, not an incident. The only non-`ok` contract row is STATSNZ `auth:listing` `capability_appeared`, the same standing item open since cycle 60, not new.
+
+**Live recheck:** direct SPC (`.../dataflow/SPC/all/latest?detail=allstubs`), direct ESTAT (`.../dataflow/ESTAT/all/latest?references=none`) and direct ILO (`.../dataflow/ILO/all/latest`) all returned `200` at this run, agreeing with the monitor's own cycle 1489 reading for all three.
+
+**Classification:** all three were provider-side or working-as-designed at cycle 1486 (SPC `provider_down` on a transient 502 window; ILO `gateway_issue` matching the chronic Cloudflare/WAF-shaped 403 pattern; ESTAT `gateway_issue` matching the documented 60s call-deadline timeout under load). This entry just closes out that episode for all three; nothing to fix in gateway code.
+
+**History:** none of the three recurred or worsened across the two intervening cycles (1487, 1488). SPC's cycle-1486 502 shape (all paths + 11 contract assertions at once) has not recurred, consistent with it being a one-off outage window rather than a new chronic pattern. ILO's and ESTAT's recoveries match their own established chronic patterns, already tracked in open items.
+
+**Recommended action:** none. Keep SPC's cycle-1486 shape in open items for one more run in case it resurfaces, since it was a new shape not seen elsewhere in the last 48h; ILO and ESTAT recoveries need no further watching beyond the standing chronic-pattern tracking already in place.
+
+**Could not determine:** nothing outstanding; all three are confirmed healthy now by both the monitor's own last three cycles and this run's live recheck.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last traced on ESTAT at cycle 1467); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not re-confirmed this run, not needed this run since all changes also showed in `/api/history`); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin: 162, unchanged from last run, still above the 20 the skill flags for pruning, not actioned by this read-only routine.
+
+## 2026-11-26T00:45Z - cycle 1486
+
+**Changed:** SPC `healthy` -> `provider_down`; ILO `healthy` -> `gateway_issue`; ESTAT `healthy` -> `gateway_issue`. Last run (cycle 1483) had all 12 endpoints `healthy`. All three changes land in this single cycle (started 2026-11-26T00:01:22Z).
+
+**SPC**
+- Cycle saw: HTTP 502 on every path - gateway metadata, gateway data, direct metadata, direct data, direct json - against `https://stats-sdmx-disseminate.pacificdata.org/rest/dataflow/SPC/all/latest?detail=allstubs` and the `/data/SPC,DF_ADBKI/all?firstNObservations=1` probe. `/api/contracts` `changes` shows 11 of SPC's 12 assertions moving to `broken` (`500`/`502`) in the same cycle, plus `auth:listing` and `dialect:sdmx3` moving to `500` with verdict still `ok` (those only check for a non-crash response).
+- Live recheck (2026-11-26T00:45Z, ~44 min after cycle start): both exact URLs above now return HTTP 200.
+- Classification: `provider_down` at cycle time (both gateway and direct paths failing) -> provider-side, nothing to fix in gateway code.
+- History: new as of cycle 1486. This all-paths-and-contracts-at-once shape has not appeared anywhere in the last 48h of `/api/history`. SPC's only prior flap (HTTP 500, direct path only, cycle 26) is old and unrelated.
+- Recommended action: none needed on our side. Watch the next cycle to confirm this does not recur.
+- Could not determine: the exact start time or cause of the 502 window; only that it covered the cycle-1486 probe (00:01-00:03Z) and had cleared by the time of this live recheck.
+
+**ILO**
+- Cycle saw: only the `gateway data` check failed, with "probe status: error; HTTP 403 from provider" against `/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`. Gateway metadata and all three direct checks (metadata, data, json) passed this same cycle.
+- Live recheck: both the exact metadata URL and the exact data-probe URL return HTTP 200 now.
+- Classification: `gateway_issue` per the monitor, but this is the single-check, gateway-path-only shape of the chronic Cloudflare/WAF-shaped 403 pattern already open in state (last seen cycle 1474, which was the more severe both-paths-at-once variant). This occurrence does not escalate that pattern.
+- History: matches prior occurrences at cycles 1462, 1470, 1474. No multi-cycle persistence this time.
+- Recommended action: none; self-resolved, consistent with the standing open item.
+- Could not determine: nothing outstanding.
+
+**ESTAT**
+- Cycle saw: `gateway metadata` hit "tool call list_dataflows timed out after 60.0s". Gateway data and both live direct checks passed; direct json remains skipped by design (Eurostat returns 406 for SDMx-JSON).
+- Live recheck: a direct Eurostat dataflow-listing call took ~31s and returned 200, under the 60s deadline but slow.
+- Classification: `gateway_issue` per the monitor, matching the documented 60s call-deadline timeout under provider load (same shape as cycles 1463, 1464, 1467, 1469, 1484) - working as designed, not a gateway bug.
+- History: recurring; most recently also seen at cycle 1484, two cycles before this run's baseline.
+- Recommended action: none.
+- Could not determine: nothing outstanding.
+
+**Contract changes:** all 13 entries in `/api/contracts` `changes` are on SPC and attributable to the same 502 outage window above. No contract changes on any other endpoint. STATSNZ's `auth:listing` `capability_appeared` assertion is still present, unchanged from baseline, and not re-reported.
+
+**Housekeeping:** `claude/` triage branches on origin: 162, still above the 20 the skill flags for pruning; not actioned by this read-only routine.
+
+## 2026-11-25T06:43Z - cycle 1477
+
+**Changed:** ILO `provider_down` -> `healthy` (recovered). Last run (cycle 1474) recorded ILO `provider_down` with both the gateway and direct paths returning 403. `/api/history?hours=48` shows ILO back to `healthy` with `failing: []` already at cycle 1475, and still `healthy` through cycles 1476 and 1477 (the newest cycle at this run). This confirms the recovery that last run's entry flagged as "not yet confirmed by the monitor's own next cycle."
+
+**Cycle saw:** cycle 1477 `/api/status` shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`, `drift: []`. ILO's contract rows show only the standing informational `references:contentconstraint` (`ignored`, architectural, unchanged). `/api/contracts` `changes` is empty: none of the twelve ILO contract assertions that went `broken` at cycle 1474 are reported as changed this cycle, consistent with them having already reverted to `ok` by the time the failure cleared.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` at 2026-11-25T06:43Z -> `200`, agreeing with the monitor's own cycle 1477 reading.
+
+**Classification:** provider-side recovery, no gateway code involved. Same chronic Cloudflare/WAF-shaped 403 signature as the cycle 1474 (and 1462, 1470) occurrences; this entry just closes out that episode.
+
+**History:** fourth tracked occurrence of this chronic ILO 403 pattern overall (cycles 1462, 1470, 1474), and the third time it has self-resolved within one to a few cycles (previously: cycle 1453, cycle 1465). The cycle 1474 occurrence was notable for hitting both paths at once, which had not happened before; it did not turn out to persist past a single cycle, so the "first time this lasts past one cycle" escalation flagged last run did not materialize.
+
+**Recommended action:** none. Continue treating this as the known chronic ILO pattern unless it starts persisting across multiple cycles or the both-paths-at-once shape repeats.
+
+**Could not determine:** nothing outstanding on this item; the recovery is confirmed by three consecutive healthy cycles (1475-1477) and a live recheck.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run); ESTAT `list_dataflows` 60s call-deadline timeout pattern (no new occurrence this run); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence); STATSNZ `auth:listing` `capability_appeared` (still open, unchanged, not re-reported as new); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not re-confirmed this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. `claude/` triage branches on origin were not recounted this run (not relevant to this entry); still well above the 20-branch pruning threshold per prior runs, not actioned by this read-only routine.
+
+## 2026-11-25T00:44Z - cycle 1474
+
+**Changed:** ILO `healthy` -> `provider_down`. Last run (cycle 1471) and the intervening cycles 1472-1473 in `/api/history` were all clean; the failure appears for the first time at cycle 1474, the newest cycle at this run.
+
+**Cycle saw:** `failing: ["gateway metadata: Error: Client error '403 Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'...", "gateway data: probe status: error; HTTP 403 from provider.", "direct metadata: HTTP 403", "direct json: HTTP 403"]`. Both the gateway path and the direct path failed in the same cycle, which is new: the two prior occurrences of this chronic pattern (cycle 1462, direct-path only, `degraded`; cycle 1470, gateway-path only, `gateway_issue`) each hit only one path. This is the first occurrence tracked in `open_items` to hit both at once, which is why it classified `provider_down` rather than `degraded` or `gateway_issue`.
+
+`/api/contracts` `changes` has twelve entries, all ILO, all stemming from the same 403: `auth:listing`, `constraint:availableconstraint`, `errors:missing_artefact`, `references:all/children/contentconstraint/descendants/none/parents/parentsandsiblings` all went `broken` (expected 200/404/500, observed 403), plus `dialect:sdmx3` and `encoding:structure_xml` which read `403` too but kept verdicts `ok`/`skipped` since 403 is outside what those two assertions score against. No non-ILO contract changed. The standing `capability_appeared` (STATSNZ `auth:listing`) is unchanged, not re-reported.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` at 2026-11-25T00:43Z and again two retries later -> `200` every time, consistently, about 42 minutes after the cycle 1474 timestamp (00:01:22Z). This disagrees with the cycle's `direct metadata: HTTP 403` reading: the provider is answering normally again by the time of this live check. Checked ECB and OECD in the same window to rule out a network-side problem on this session; both answered `200` immediately, so the 403 was specific to ILO, not this run's network path.
+
+**Classification:** `provider_down` per the monitor's own rule (both gateway and direct paths failing in-cycle). Provider-side: the live recheck confirms it is the same Cloudflare/WAF-shaped 403 signature tracked since early in the project, not a new gateway code defect. Nothing to fix in gateway code.
+
+**History:** chronic pattern, third tracked occurrence (cycles 1462, 1470, 1474), each roughly an hour to a few hours apart in wall-clock terms but separated by multiple healthy cycles in between (1463-1469 all healthy, 1471-1473 all healthy). No clustering that would suggest a worsening trend yet, but this occurrence is the first to take out both paths simultaneously, worth watching for whether that becomes the new normal shape or stays a one-off.
+
+**Recommended action:** none beyond watching. If the next run or the next scheduled cycle still shows ILO non-healthy, that would be a real escalation (first time this pattern has lasted past a single cycle) and should be called out explicitly rather than filed as "same chronic thing."
+
+**Could not determine:** whether cycle 1475 (not yet run as of this check, next due ~02:01Z) already shows ILO recovered; the live recheck strongly suggests it will, but that is not confirmed by the monitor's own next cycle yet.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run); ESTAT `list_dataflows` 60s call-deadline timeout pattern (no new occurrence this run); SBS DNS-resolution failure (still only the one cycle-1462 occurrence); IMF single-cycle 401 episode at cycle 1458 (no recurrence); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (unfixed, not re-confirmed this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 162 `claude/` triage branches on origin (unchanged from last run), still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-24T18:46Z - cycle 1471
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (recovered, cycle 1469). ILO `healthy` -> `gateway_issue` -> `healthy` (recovered, cycle 1470). Both are single-cycle flaps already clean again by cycle 1471, the newest cycle at this run; the boundary comparison against last run's cycle 1468 (all 12 endpoints healthy) shows no net change, but both flaps fell inside the gap and are reported per the routine's own rule not to let intermediate flapping hide.
+
+**Cycle saw (ESTAT):** cycle 1469 `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]`. Cycles 1470 and 1471 both `failing: []`. This is the documented 60-second call-deadline pattern, not the empty-`Error:` variant reported at cycle 1467/1468.
+
+**Cycle saw (ILO):** cycle 1470 `failing: ["gateway metadata: Error: Client error '403 Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'...", "gateway data: probe status: error; HTTP 403 from provider."]`. Cycles 1469 and 1471 both `failing: []`. No `direct` failures listed for this cycle, so this occurrence hit the gateway path only (classified `gateway_issue`), unlike the cycle 1462 occurrence which hit the direct path only (`degraded`). Same chronic Cloudflare/WAF-shaped 403 signature either way.
+
+`/api/status` at this run (cycle 1471) shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`. `/api/contracts` `changes` for this cycle has one entry, ILO `encoding:structure_xml` charset/version order flip (`ok` verdict) - the known cosmetic flip, not an incident. The one `capability_appeared` present (STATSNZ `auth:listing`) is the same standing item open since cycle 60, not new.
+
+**Live recheck:** `GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none` -> `200` (took the full ~30s, consistent with the endpoint being slow under load rather than actually broken). `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` -> `200` in ~2.8s. Both agree with the monitor's own cycle 1471 reading; neither is failing now.
+
+**Classification:** ESTAT - `gateway_issue`, ours by the monitor's rule, but this specific signature (`list_dataflows timed out after 60.0s`) is the gateway's own call deadline firing under provider load, working as designed, not a code defect. ILO - `gateway_issue`, same chronic Cloudflare/WAF-shaped 403 pattern tracked in `open_items` since early in the project; provider-side, nothing to fix in gateway code.
+
+**History:** both chronic, not new. Full 240-hour scan (`/api/history?hours=240`) shows 18 non-healthy ESTAT cycles (list_dataflows timeout and the empty-`Error:` bug, mixed) and 15 non-healthy ILO cycles (403 in various shapes: `gateway_issue`, `degraded`, `provider_down`) in the last 10 days. Both patterns recur every few days and have always self-resolved within one to two cycles, as they did again here.
+
+**Recommended action:** none for either. Continue watching for a shape change (e.g. ILO 403 persisting past 2-3 cycles, or ESTAT timeouts clustering tightly enough to suggest the deadline itself needs raising) rather than any single-cycle recurrence of either known pattern.
+
+**Could not determine:** nothing outstanding; both endpoints are confirmed healthy right now by live recheck, matching the monitor's own cycle 1471 reading.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run; last seen cycle 1467); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); SBS DNS-resolution failure (still only the one cycle-1462 occurrence, no second); IMF single-cycle 401 episode at cycle 1458 (no recurrence through 1471); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (no contract-only case to re-confirm this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 162 `claude/` triage branches on origin (161 last run, effectively unchanged), still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-24T12:43Z - cycle 1468
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (recovered). Single-cycle flap at cycle 1467, already clean again by cycle 1468. Not a new incident class: this is a recurrence of the chronic empty `Error: ` exception-swallowing bug already tracked in `open_items`, so it is reported here as a tracked recurrence rather than a fresh finding.
+
+**Cycle saw:** cycle 1467 `failing: ["gateway metadata: Error:"]` for ESTAT, identical signature to the prior occurrences (cycle 1449 and earlier). Cycles 1465, 1466 and 1468 all show `failing: []` for ESTAT. `/api/status` at this run (cycle 1468) shows all 12 endpoints `healthy`, `stale: false`, `gateway_up: true`. `/api/contracts` `changes` for this cycle has one entry, ILO `encoding:structure_xml` charset/version order flip (`ok` verdict) - the known cosmetic flip, not an incident. The one `capability_appeared` present (STATSNZ `auth:listing`) is the same standing item open since cycle 60, not new.
+
+**Live recheck:** `GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none` -> `200` at 2026-11-24T12:43:48Z. ESTAT's direct path is healthy now, consistent with the monitor's own cycle 1468 reading and with the failure being gateway-side rather than provider-side (the empty-message bug only ever fires on the gateway metadata check, never on the direct path).
+
+**Classification:** `gateway_issue` by the monitor's own rule, direct path unaffected. This is **ours**: the known `tools/sdmx_tools.py` bug around lines 208-210, which catches `Exception` and returns bare `str(e)`, producing an empty message for whichever exception type ESTAT's gateway metadata call raised this cycle. Nothing to fix provider-side.
+
+**History:** chronic, not new. This is the same bug previously traced on ESTAT at cycles 1143, 1335, 1365, 1371, 1395, 1407 and 1449, and on ABS (1403), ECB (1337, ~1339, 1345, 1357, 1385-1386, 1388) and IMF (1368). Cycle 1467 is simply the next occurrence; it recovered on the very next cycle as it always has.
+
+**Recommended action:** still unfixed and still recommended: log `repr(e)` or `type(e).__name__` in the gateway's exception handler instead of bare `str(e)`, so the next occurrence carries enough information to diagnose instead of just confirming the pattern again.
+
+**Could not determine:** which exception type fired this time, because the gateway still only logs the empty string. That is itself the open defect, not a gap in this run's investigation.
+
+**Open items carried forward (unchanged otherwise, not re-reported as new):** STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); ILO chronic Cloudflare/WAF-shaped 403 pattern (no new occurrence since cycle 1462, still healthy through 1468); SBS DNS-resolution failure (still only the one cycle-1462 occurrence, no second); IMF single-cycle 401 episode at cycle 1458 (no recurrence); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (no contract-only case to re-confirm this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 161 `claude/` triage branches on origin (161 vs 162 last run, effectively unchanged), still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-24T06:42Z - cycle 1465
+
+**Changed:** ILO `degraded` -> `healthy` (recovered); SBS `gateway_issue` -> `healthy` (recovered). Both were reported as new incidents in the cycle 1462 entry; `/api/history?hours=48` shows both already clean at cycle 1463 (02:01:22Z) and holding healthy through cycles 1464 and 1465, 3 consecutive clean cycles (4 hours) for each.
+
+**Cycle saw:** cycle 1465 `failing: []` for both endpoints, same as 1463 and 1464. `/api/contracts` `changes` for this cycle has one entry, ILO `encoding:structure_xml` charset/version order flip (`ok` verdict) - the known cosmetic flip, not an incident. No `broken` verdicts anywhere this cycle. The one `capability_appeared` present (STATSNZ `auth:listing`) is the same standing item open since cycle 60, not new.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO` -> `200` in 4.9s. `GET https://data-sdmx-disseminate.sbs.gov.ws/rest/dataflow/SBS` -> `200` in 2.5s. Both agree with the monitor's own 3-cycle clean run.
+
+**Classification:** both provider-side recoveries, consistent with the classification given at cycle 1462 (ILO: chronic Cloudflare/WAF-shaped 403, provider-side; SBS: DNS-resolution hiccup on the gateway path, infrastructure-side, same class as FBOS cycle 50). Nothing in gateway code was implicated then and nothing changed since to revise that.
+
+**History:** ILO - continuation of the long-running chronic pattern; this was already its shortest-ever excursion (one cycle). SBS - still the only SBS incident in the last 240 hours; no second occurrence yet, so still too early to call it a recurring, endpoint-specific issue rather than a one-off resolver hiccup.
+
+**Recommended action:** none for either. Continue watching for recurrence as before; SBS specifically needs a second occurrence before it would be worth treating as more than a one-off.
+
+**Could not determine:** nothing outstanding for this item; all 12 endpoints are healthy at cycle 1465 and no other investigation was needed this run.
+
+**Open items carried forward (unchanged, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF/ILO `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (no contract-only case to re-confirm this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 162 `claude/` triage branches still on origin, unchanged from last run, still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-24T00:45Z - cycle 1462
+
+**Changed:** ILO `healthy` -> `degraded` (direct path only); SBS `healthy` -> `gateway_issue`. Both new as of this cycle; cycles 1460-1461 were clean for both, matching last run's all-healthy baseline (cycle 1459).
+
+**Cycle saw (ILO):** direct metadata and direct data both `HTTP 403`; gateway metadata and gateway data both `ok: true` (slow: 8.2s and 18.1s respectively, but succeeded). `/api/contracts` `changes` for this cycle: `auth:listing` `200 -> 403` (verdict `broken`), `constraint:availableconstraint` `500 -> 403` (verdict `broken`), `errors:missing_artefact` `404 -> 403` (verdict `broken`), `dialect:sdmx3` `400 -> 403` (verdict stayed `ok`, expected value already allowed for 403), `encoding:structure_xml` skipped (403 blocked the judge). All five changes are the same single root cause: ILO's direct edge started answering 403 to everything this cycle.
+
+**Cycle saw (SBS):** gateway metadata failed with `Error: [Errno -3] Temporary failure in name resolution`; gateway data failed with `probe status: error; Network or transport error - provider unreachable`. Direct metadata, direct data (636 obs) and direct json all `200`/ok. No contract changes for SBS (`broken: []`, no entries in `changes` array for SBS this cycle). `gateway_up` for the cycle as a whole was `true`, and every other endpoint's gateway check succeeded this same cycle (ABS, ILO, etc.), so this was not a gateway-wide outage - the DNS failure was isolated to resolving SBS's own hostname.
+
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO` -> `200`, twice in a row, ~40 minutes after the cycle. ILO's direct 403 had already cleared. `GET https://data-sdmx-disseminate.sbs.gov.ws/rest/dataflow/SBS` -> `200` on the second attempt (first attempt hit a transport-level reset in this session's own egress path, not an SBS or provider response - see agent-proxy diagnostics; retried once per the proxy README's guidance and got a clean `200`). Both endpoints are clean now; both disagree with what their respective failing check saw in-cycle, consistent with transient faults rather than ongoing ones.
+
+**Classification:** ILO - provider-side. Direct path alone failed (gateway path succeeded), so this is not a `gateway_issue`; it is the provider's own edge/WAF answering 403, same shape as every prior ILO occurrence. SBS - `gateway_issue` by the monitor's own rule (direct ok, gateway failed), but the specific error signature (`Temporary failure in name resolution`) is a DNS lookup failure, the same infrastructure-side error class already documented for FBOS (cycle 50) rather than a code defect in `tools/sdmx_tools.py`. Nothing in the gateway's own retry/exception-handling code is implicated; this looks like a transient DNS hiccup on whatever host resolves outbound names for the gateway.
+
+**History:** ILO - chronic, not new. This is a continuation of the long-running Cloudflare/WAF-shaped 403 pattern recorded in `open_items` (prior occurrences through cycle 1450); it had simply not recurred since then. SBS - new. No non-healthy SBS cycle appears anywhere in the last 240 hours (119 cycles) before this one; this is the first recorded SBS incident of any kind.
+
+**Recommended action:** no code change for either. ILO needs none, as always for this pattern. SBS: if the DNS-resolution failure recurs on the gateway path for SBS or any other endpoint, treat it the same way as FBOS's precedent (infrastructure, not a provider or gateway-code problem) unless a pattern of repeated DNS failures for the *same* endpoint starts to emerge, which would point at something endpoint-specific (e.g. a provider that recently changed DNS/CDN setup).
+
+**Could not determine:** whether SBS's DNS failure originated on the gateway's container/network or from a transient resolver issue upstream of it; the error message gives no further detail and the condition had already cleared by the time of the live recheck.
+
+**Open items carried forward (unchanged, not re-reported as new):** chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); BIS/IMF `references:contentconstraint` reads `ignored` (architectural, unchanged); `/api/history` not reflecting contract-only degraded states (no contract-only case to re-confirm this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 162 `claude/` triage branches still on origin, unchanged from last run, still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-23T18:45Z - cycle 1459
+
+**Changed:** IMF `healthy` -> `provider_down` -> `healthy`; ECB `healthy` -> `degraded` -> `healthy`. Both flapped and recovered between runs. Last run's recorded state (cycle 1456, this branch) had all 12 endpoints healthy.
+
+**Cycle saw (IMF):** `/api/history?hours=48` shows IMF healthy through cycle 1457, then `provider_down` at cycle 1458 (2026-11-23T16:01:22Z): gateway metadata `Error: Client error '401 Unauthorized' for url 'https://api.imf.org/external/sdmx/2.1/dataflow/IMF.STA/all/latest'`, gateway data `probe status: error; HTTP 401 from provider.`, direct metadata `HTTP 401`, direct data `HTTP 401` - all four basic checks on both paths. Cycle 1459 (current, 18:01:22Z) is clean, `failing: []`. `/api/contracts`' `changes` array for cycle 1459 shows the same episode on the contract layer: `references:descendants` and `references:parents` both flipped `401 -> 200`, verdict `ok`, spec_verdict `conforms`.
+
+**Cycle saw (ECB):** healthy through 1457, `degraded` at 1458 with only `direct metadata: ReadTimeout:` failing (gateway metadata, gateway data, direct data, direct json all stayed ok that cycle). Healthy again at 1459.
+
+**Live recheck:** `GET https://api.imf.org/external/sdmx/2.1/dataflow/IMF.STA/all/latest` -> 200. `GET https://api.imf.org/external/sdmx/2.1/data/IMF.STA,CPI/all?startPeriod=2023&endPeriod=2023` -> 200. `GET https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` -> 200 in 1.2s. All three clean, matching the cycle-1459 recovery, no disagreement. A control hit against ECB while checking IMF, and vice versa, both answered normally at the time of each other's failure window, so this routine's own network is not implicated and the two episodes look independent rather than one shared network blip.
+
+**Classification:** both provider-side. IMF: `provider_down` (metadata and data failed identically on gateway and direct paths - a clean HTTP 401 on both, not a timeout, so this reads as something IMF's edge/auth layer did, not our code). ECB: `degraded`/timeout on a single check (direct metadata `ReadTimeout`), the same "host briefly slow or unresponsive" shape as ECB's prior intermittent timeouts; gateway path was unaffected this time, so no gateway-side empty-exception bug rode along on this occurrence.
+
+**History:** IMF - new shape. IMF has flapped twice before: a `references:*`-only contract-probe 401 that never touched the basic checks (first seen cycle 161), and separate `503 no healthy upstream` provider outages (e.g. cycle 1096). This is the first recorded case of IMF's basic gateway/direct metadata and data checks failing with a clean 401 together; one cycle wide (1458), already resolved by 1459. ECB - chronic. Matches the intermittent direct-metadata `ReadTimeout` pattern logged repeatedly before (e.g. cycles 1357, 1382); still only ever a single cycle each time, never escalating to the gateway path this run.
+
+**Recommended action:** no code change for either. Watch for a second IMF 401 occurrence - if it recurs, treat it like the other providers' transient auth/rate-limit blips (ILO 403) rather than a gateway bug, since this episode's both-path 401 shape with the other 11 endpoints unaffected points at IMF's side. ECB's single-check timeout needs no action; it has self-resolved every time so far.
+
+**Could not determine:** whether IMF's 401 came from a real auth/rate-limit system or a different transient fault on IMF's edge; the response carries no extra detail and the episode had already cleared by the time of the live recheck.
+
+**Open items carried forward (unchanged, not re-reported as new):** ILO chronic Cloudflare/WAF-shaped 403 pattern (healthy through this run, no new occurrence); chronic empty `Error: ` exception-swallowing bug in `tools/sdmx_tools.py` (no new occurrence this run); STATSNZ `auth:listing` `capability_appeared` since cycle 60 (still present, confirmed by `/api/contracts` this run); `/api/history` not reflecting contract-only degraded states (no contract-only case to re-confirm this run); architectural facts for ILO/ECB/ESTAT/IMF/STATSNZ/BIS as previously documented. 162 `claude/` triage branches still on origin, unchanged from last run, still above the 20-branch pruning threshold, not actioned by this read-only routine.
+
+## 2026-11-23T06:43Z - cycle 1453
+
+**Changed:** ILO provider_down -> healthy (recovered)
+
+**Cycle saw:** ILO was `provider_down` at cycle 1450 (reported last run as an
+ALERT). `/api/history?hours=12` shows it back to `healthy` at cycle 1451 and
+holding healthy through cycles 1452 and 1453 (3 clean cycles).
+**Live recheck:** `curl https://sdmx.ilo.org/rest/dataflow/ILO` returns `200`
+directly, confirming the recovery live, ~41 minutes after cycle 1453 finished.
+`/api/contracts` shows no `broken` assertions for ILO this cycle; the one
+`changes` entry for ILO is the known cosmetic `encoding:structure_xml`
+charset/version order flip, verdict `ok`, not an incident.
+**Classification:** provider-side recovery; matches the prior occurrences of
+this chronic Cloudflare/WAF-shaped 403 pattern, which has always self-resolved
+within a few cycles.
+**History:** this is the same chronic pattern tracked in the prior entry
+(occurrences through cycle 1450 listed there); add 1450 to that list. No new
+pattern.
+**Recommended action:** none; continue watching for recurrence as before.
+**Could not determine:** nothing outstanding for this item; ESTAT and the
+other endpoints were all healthy at cycle 1450 and remain healthy through
+1453, so no other investigation was needed this run.
+
+## 2026-11-23T00:43Z - cycle 1450
+
+**Changed:** ILO healthy -> provider_down (cycle 1450); ESTAT flapped gateway_issue (cycle 1449) -> healthy (cycle 1450), already resolved
+
+**Cycle saw (ILO):** cycle 1450 shows gateway metadata, gateway data, direct
+metadata, direct data, and direct json all failing with HTTP 403. `/api/contracts`
+`changes` array lists 9 ILO assertions moving to `403` in this same cycle
+(`auth:listing`, `constraint:availableconstraint`, `dialect:sdmx3`,
+`encoding:structure_xml` now `skipped`, `errors:missing_artefact`, and five
+`references:*` checks), all with verdict `broken` or `skipped`. This is one
+underlying block surfacing across every check, not nine separate contract
+breaks.
+
+**Live recheck (ILO):** `curl` against `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+just now still returns HTTP 403, `server: cloudflare`, with a `__cf_bm` cookie
+in the response -- the same Cloudflare/WAF-shaped block this routine has seen
+before. A simultaneous request to ECB (`data-api.ecb.europa.eu`) returned 200,
+so this is not a network problem on the monitor's or this session's side; ILO
+specifically is blocking.
+
+**Classification (ILO):** `provider_down` -- metadata fails on both the
+gateway and direct paths identically, so this is ILO's edge/WAF, not a gateway
+bug. Nothing to fix in our code.
+
+**History (ILO):** matches the long-running chronic Cloudflare 403 pattern
+(prior occurrences through cycle 1438: 1320, 1323, 1327-1328, 1330, 1333,
+1342-1345, 1354-1355, 1363, 1366, 1378, 1382, 1385, 1389-1390, 1392, 1414,
+1438). ILO was healthy continuously from cycle 1439 through 1449 (11 clean
+cycles), so this is a fresh occurrence after the longest clean streak in the
+tracked history, not a continuation. Recommended action: none, this is
+provider-side and self-resolving historically; keep watching for recovery.
+
+**Cycle saw (ESTAT):** the cycle 1447 `gateway_issue` reported last run (the
+`list_dataflows` 60s timeout) cleared at cycle 1448 as expected. It then
+recurred at cycle 1449 with a different symptom: `gateway metadata: Error:`
+with an empty message body, and recovered again by cycle 1450 (current,
+healthy).
+
+**Live recheck (ESTAT):** not applicable; both the 1447 timeout and the 1449
+empty-error flap had already resolved by the time this run started (cycle
+1450 is healthy now).
+
+**Classification (ESTAT):** the cycle 1449 empty `Error:` message is the
+chronic gateway bug already tracked in `open_items`: `tools/sdmx_tools.py`
+around lines 208-210 catches `Exception` and returns `str(e)`, which is empty
+for some exception types. Previously traced on ABS, ESTAT, ECB, and IMF; this
+is a new occurrence on ESTAT, not a new bug. This one is `ours` in the sense
+that the exception handler is swallowing the real error, but the underlying
+transient itself self-resolved one cycle later.
+
+**History (ESTAT):** flapped twice in three cycles (1447, 1449) after 6 clean
+cycles before that (1440-1445), bracketing one genuine provider 500 at 1446.
+Currently healthy.
+
+**Could not determine:** what exception actually fired at cycle 1449 (the
+monitor's own log only shows the empty-string result, not the underlying
+exception type or traceback) -- that detail is lost unless the gateway's own
+logs are checked at the time, which this routine does not have access to.
+
+**Recommended action:** fix the exception handler at `tools/sdmx_tools.py:208-210`
+to log and surface `repr(e)` or `type(e).__name__` instead of bare `str(e)`,
+so the next occurrence of this chronic bug is diagnosable instead of just
+"Error:". Not urgent since the underlying transient keeps self-resolving
+within one cycle.
+
+## 2026-11-22T18:44Z - cycle 1447
+
+**Changed:** ESTAT healthy -> provider_down (cycle 1446) -> gateway_issue (cycle 1447)
+
+**Cycle saw:** cycle 1446: gateway metadata, gateway data, direct metadata, and
+direct data all failed with HTTP 500 from Eurostat (`Server error '500
+Internal Server Error'` on `dataflow/ESTAT/...`). `/api/contracts` shows the
+same cycle: all 7 ESTAT assertions read `500` for `was`. Cycle 1447: direct
+metadata, direct data, and gateway data all recovered to `ok`; all 7 contract
+assertions recovered to normal values (`now`), verdict `ok` throughout. Only
+gateway metadata still fails, now with a different symptom: `tool call
+list_dataflows timed out after 60.0s`.
+
+**Live recheck:** direct fetch of the single pinned dataflow
+(`dataflow/ESTAT/nama_10_gdp`) returned HTTP 200 in 0.46s just now, confirming
+the provider-side 500 from cycle 1446 is over. A live fetch of the full,
+unfiltered ESTAT dataflow catalog (`dataflow/ESTAT`, what the gateway's
+`list_dataflows` tool fetches, not the monitor's own pinned single-dataflow
+check) took 30.8s to download 38MB with no other load. That leaves little
+margin under a 60s deadline once gateway-side XML parsing and any contention
+are added, so the cycle 1447 timeout is consistent with the gateway hitting
+its own call deadline on a large catalog rather than a new bug.
+
+**Classification:** cycle 1446 was provider-side (`provider_down`, both
+gateway and direct paths failed identically with the same HTTP 500, so
+Eurostat's server was erroring, not our code). Cycle 1447 is `gateway_issue`
+on paper (direct path OK, gateway path failing) but matches the already-known
+architectural pattern: `monitor/endpoints_config.py` documents ESTAT's full
+dataflow catalog as large enough to hang, and the skill's own history
+("ESTAT: list_dataflows times out at 60s under load, then recovers", cycles
+54/55) already covers this exact symptom. Nothing to fix in gateway code
+based on this occurrence alone.
+
+**History:** ESTAT was healthy for cycles 1440 through 1445 (6 clean cycles)
+before this. The HTTP-500 provider outage at cycle 1446 is a new shape not
+seen in the previously catalogued ESTAT flap list; the cycle 1447 timeout
+matches the previously catalogued `list_dataflows` timeout pattern.
+
+**Recommended action:** watch the next cycle. If gateway metadata recovers to
+`ok` on its own (as the documented pattern predicts), no action needed. If it
+stays down for more than one more cycle, escalate as a real gateway-side
+problem rather than a load-induced timeout.
+
+**Could not determine:** whether the cycle 1446 HTTP 500 was a one-off
+Eurostat blip or a deploy/maintenance window on their side; Eurostat gives no
+status page checked here. Also could not confirm from outside whether the
+gateway process itself was under unusual load at cycle 1447 versus the
+catalog size alone explaining the timeout.
+
+## 2026-11-22T00:43Z - cycle 1438
+
+**Changed:** ILO healthy -> degraded
+
+**Cycle saw:** `/api/status` for cycle 1438 shows ILO `degraded`, reason
+"failing: gateway data, direct metadata, direct data". Per-check detail:
+gateway metadata ok (slow, 24.4s), gateway data failed after 2 attempts
+("probe status: error; Network or transport error - provider unreachable",
+38.7s), direct metadata HTTP 403 (847ms), direct data HTTP 403 (832ms),
+direct json ok but slow (200, 29.5s). All ILO contract assertions this
+cycle read `ok` or the expected `ignored` (`references:contentconstraint`),
+nothing `broken`.
+
+**Live recheck:** ~40 minutes after the cycle, direct metadata
+(`GET /dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`) returned 200 in
+0.8s and direct data (`GET /data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....`)
+returned 200 in 8.9s against `https://sdmx.ilo.org/rest`. Already recovered.
+Could not independently recheck the gateway-path probe itself from this
+session (no gateway client available here); only the direct-path symptoms
+were reverified live. Controls against ECB and IMF direct endpoints both
+returned 200 in the same window, so this is not a network problem on the
+session's side.
+
+**Classification:** `degraded` (mixed: gateway metadata ok, gateway data
+and both direct checks failing). Re-derived from `/api/history?hours=240`:
+this is the same recurring Cloudflare/WAF-shaped 403 fingerprint against
+ILO's direct path seen repeatedly over the last 10 days (22 bad cycles out
+of 119 in that window), not a new failure mode. The exact mix of which
+checks fail varies cycle to cycle (sometimes gateway metadata also 403s,
+sometimes direct json also 403s); this cycle it was direct metadata+data
+only, with gateway data erroring on transport rather than a clean 403.
+
+**History:** last prior occurrence of this fingerprint was cycle 1414
+(2026-11-20T00:01Z), 24 clean cycles ago (~2 days). Full occurrence list
+in the last 240h, re-derived this run: 1320, 1323, 1327-1328, 1330, 1333,
+1342-1345, 1354-1355, 1363, 1366, 1378, 1382, 1385, 1389-1390, 1392, 1414,
+1438. Chronic, intermittent, provider-side; nothing to fix in gateway code.
+
+**Recommended action:** none beyond continuing to watch. Consistent with
+prior guidance on this fingerprint.
+
+**Could not determine:** whether cycle 1438's specific "Network or
+transport error" wording on the gateway-data check (rather than the usual
+"HTTP 403 from provider") reflects a slightly different failure on ILO's
+or Railway's side, since the live recheck could only reach ILO directly,
+not through the deployed gateway.
+
+## 2026-11-21T06:43Z - cycle 1429
+
+**Changed:** ESTAT healthy -> gateway_issue -> healthy, single-cycle flap (already resolved)
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT `healthy` at cycle 1426
+(last run's observed cycle), `gateway_issue` at cycle 1427 (failing check:
+`gateway metadata: tool call list_dataflows timed out after 60.0s`), then
+`healthy` again at cycles 1428 and 1429 (current). `/api/status` for cycle
+1429 confirms all five ESTAT checks `ok: true` and both ESTAT contract
+assertions read `ok`.
+
+**Live recheck:** `GET /dataflow/ESTAT/all/latest?detail=allstubs` direct
+against `https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1` returns
+`200` in 7.0s with a 7.1MB body right now, well under the gateway's 60s
+`list_dataflows` deadline. A control request to OECD's dataflow listing
+returned in 0.4s, so this run's network is not the cause.
+
+**Classification:** resolved `gateway_issue`. Same already-documented
+pattern as cycles 1369, 1383-1384, 1408, and 1421-1423: `list_dataflows`
+racing the gateway's own 60s deadline against ESTAT's large catalog, not a
+provider outage and not new gateway code behavior.
+
+**History:** single-cycle blip, shorter than the 3-cycle (6h) streak seen
+at cycles 1421-1423 which was the longest to date. Cleared at the very next
+cycle and stayed clear through 1429 (2 clean cycles since).
+
+**Recommended action:** none. Consistent with prior guidance: only worth
+profiling `list_dataflows` if a streak longer than the 1421-1423 one
+recurs.
+
+**Could not determine:** whether cycle 1427's timeout reflects momentary
+load on ESTAT's side or gateway-side processing cost at that exact moment,
+same limitation as every prior occurrence of this symptom.
+
+## 2026-11-21T00:44Z - cycle 1426
+
+**Changed:** ESTAT gateway_issue -> healthy (recovered)
+
+**Cycle saw:** `/api/history?hours=12` shows ESTAT `gateway_issue` through
+cycle 1423 (last run's last observed cycle) and `healthy` at cycles 1424,
+1425, and 1426 (current). `/api/status` for cycle 1426 confirms all five
+ESTAT checks `ok: true` and the `constraint:availableconstraint` and
+`dialect:sdmx3` contract assertions both read their expected `405`/`405`
+with verdict `ok`.
+
+**Live recheck:** `GET /dataflow/ESTAT` direct against
+`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1` returns `200`
+in 30-33s right now (two attempts), well under the gateway's 60s
+`list_dataflows` deadline. A control request to OECD's dataflow listing
+returned in under a second, so this is not this session's network; ESTAT's
+full catalog listing is just slow by nature, consistent with the known
+architectural note.
+
+**Classification:** resolved `gateway_issue`. The underlying cause matches
+the already-documented pattern (`list_dataflows` racing the gateway's own
+60s deadline against ESTAT's large catalog, not a provider outage).
+
+**History:** the previous run (cycle 1423) recorded this as the longest
+streak yet of this symptom - 3 consecutive cycles (6h), versus prior
+single/two-cycle blips at cycles 1369 and 1383-1384. It cleared at the very
+next cycle (1424) and has stayed clear for 3 cycles since. No profiling
+action taken, per the previous run's recommendation to watch a few more
+cycles before escalating; the streak did not extend further.
+
+**Recommended action:** none for now. If a streak of this length or longer
+recurs, revisit the recommendation to profile `list_dataflows` for a
+processing bottleneck against ESTAT's catalog size.
+
+**Could not determine:** whether the 6h streak reflected elevated load on
+ESTAT's side at the time or gateway-side resource pressure, since neither
+side logs enough detail for this routine to distinguish them after the
+fact.
+
+## 2026-11-20T18:44Z - cycle 1423
+
+**Changed:** two findings this run.
+
+### 1. ESTAT healthy -> gateway_issue (ongoing, 3 cycles)
+
+**Cycle saw:** `/api/status` and `/api/history?hours=48` both show ESTAT
+`gateway_issue` starting at cycle 1421 (14:01) and still present at 1422
+(16:01) and 1423 (18:01, current). Failing check each time: `gateway
+metadata: tool call list_dataflows timed out after 60.0s` (2 attempts,
+60001ms). Direct metadata and data checks pass; direct json is skipped by
+design (Eurostat returns 406 for SDMx-JSON).
+
+**Live recheck:** `GET /dataflow/ESTAT/all/latest?detail=allstubs` direct
+against `https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1` returns
+`200` in 7.2s with a 7.1MB body right now. The provider itself is not slow;
+the gateway's `list_dataflows` call is timing out at its own 60s deadline
+for some other reason (likely parsing/processing the full ESTAT catalog
+under load, consistent with the known architectural note that this is our
+own call deadline firing).
+
+**Classification:** `gateway_issue` - direct path OK, gateway path
+failing. This is ours to look at, not Eurostat's.
+
+**History:** `list_dataflows` timeouts against ESTAT have happened before
+(cycles 1369, 1383-1384) but as single or two-cycle blips that recovered.
+Three consecutive cycles (6h) is the longest streak of this specific
+symptom seen so far. A separate, already-known chronic symptom (empty
+`Error:` gateway messages, most recently cycle 1407) is unrelated and did
+not recur this run.
+
+**Recommended action:** watch whether this clears at the next cycle; if it
+persists past 3-4 more cycles, worth profiling `list_dataflows` against
+ESTAT's ~tens-of-thousands-dataflow catalog for a processing bottleneck
+rather than a network one.
+
+**Could not determine:** whether the 60s gateway deadline is being hit due
+to provider-side load at the exact check moment (which a 7s direct probe
+minutes later would not show) or a gateway-side processing cost that scales
+with catalog size.
+
+### 2. ILO contract `references:parentsandsiblings` broken -> ok (already resolved)
+
+**Cycle saw:** `/api/contracts` `changes` for cycle 1423 lists
+`references:parentsandsiblings` going from `200` (`ok`) to `500`
+(`broken`, spec_verdict `deviates`). This made `/api/status` report ILO as
+`degraded` for this cycle (all five health checks still `ok: true`; the
+degraded status came entirely from this one contract assertion). Note
+`/api/history` still shows ILO `healthy` for cycle 1423, which matches the
+standing monitor bug that `/api/history` computes status without
+contracts.
+
+**Live recheck:** `GET /dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?references=parentsandsiblings&detail=allstubs`
+direct against `https://sdmx.ilo.org/rest` returns `200` right now, a few
+minutes after the cycle ran.
+
+**Classification:** transient provider-side blip, already resolved by the
+time of the live recheck. Not the chronic ILO Cloudflare/WAF 403 pattern
+(that one hits the gateway path with 403s; this one was a 500 on the
+direct path for one specific reference-expansion value).
+
+**History:** first time this specific assertion has shown up as `broken`;
+not in any previously recorded open item. The cosmetic
+`encoding:structure_xml` charset/version order flip also appeared in the
+same `changes` list, which is the known harmless reordering, not reported
+further.
+
+**Recommended action:** none; treat as a one-off provider hiccup unless it
+recurs.
+
+**Could not determine:** whether ILO's backend had a brief internal error
+at the exact moment of cycle 1423's check, since it was not reproducible
+minutes later.
+
+## 2026-11-20T06:43Z - cycle 1417
+
+**Changed:** ILO `gateway_issue` -> healthy. Resolved.
+
+**Previous state:** cycle 1414, read from this same branch's state file
+(`claude/sleepy-dijkstra-0gparv`, the newest across origin).
+
+**Cycle saw:** `/api/history?hours=24` shows ILO at `gateway_issue` for cycle
+1414 only, then healthy at 1415, 1416 and 1417 (current), three consecutive
+clean cycles. `/api/status` at cycle 1417 shows ILO `healthy, all checks
+passing`. No new failing checks for ILO appeared in between.
+
+**Live recheck:** direct `GET /dataflow/ILO/all/latest` on
+`https://sdmx.ilo.org/rest` returns `200` right now, consistent with the
+monitor's own healthy reading.
+
+**Classification:** was `gateway_issue` (direct path OK, gateway path
+blocked), matching the chronic Cloudflare/WAF 403 pattern against ILO's
+gateway path noted in the previous run's open items (non-healthy at cycles
+1295, 1301, 1305-1306, 1309, 1312, 1316, 1318, 1320, 1323, 1327-1328, 1330,
+1333, 1342-1345, 1354-1355, 1363, 1366, 1378, 1382, 1385, 1389-1390, 1392,
+1414). Single-cycle occurrence this time, shortest yet seen for this
+pattern. Nothing to fix in our code; this is the provider's edge WAF being
+intermittently unhappy with the gateway's requests specifically.
+
+**History:** gap since the previous occurrence (cycle 1392) was ~44h before
+this one hit at 1414; now healthy again after a single bad cycle. No other
+endpoint changed status between cycle 1414 and 1417.
+
+**Contracts:** `/api/contracts` `changes` is empty this cycle. The only
+non-`ok` verdict in the matrix is the standing `STATSNZ auth:listing`
+`capability_appeared`, first seen cycle 60, unchanged, not re-reported as a
+new finding.
+
+**Could not determine:** whether this ILO occurrence was caused by the same
+root cause as the earlier ones in the list (no visibility into ILO's edge
+WAF decisioning from here); only that the symptom and shape match.
+
+**Other open items, unchanged:** `claude/` triage branches on origin: 161
+(161 last run). Monitor bug (standing): `/api/history` computes status
+without contracts, so a contract-only degraded state would not show up
+there. Chronic empty `Error: ` exception-message bug in
+`tools/sdmx_tools.py` (~lines 207-209): no new occurrence this run (cycles
+1415-1417 clean for ABS, ESTAT, ECB, IMF).
+
+## 2026-11-20T00:44Z - cycle 1414
+
+**Changed:** two items. (1) ABS healthy -> `provider_down` (cycle 1413) -> healthy
+(cycle 1414, current). Already resolved; reported once per the flap rule. (2) ILO
+healthy -> `gateway_issue` (cycle 1414, current, new). Not yet resolved as of this
+run.
+
+**Previous state:** cycle 1411, read from this same branch's state file (the
+state-discovery scan returned this branch, `claude/sleepy-dijkstra-hwahcp`, as
+the newest; `main` carries the same commit).
+
+**Cycle saw:**
+
+- ABS: `/api/history` shows ABS healthy at cycles 1411-1412, then
+  `provider_down` at 1413 with every single check failing the same way --
+  `gateway metadata: Error: Server error '504 Gateway Time-out'`, `gateway
+  data: probe status: error; HTTP 504 from provider.`, `direct metadata: HTTP
+  504`, `direct data: HTTP 504`, `direct json: HTTP 504`. Both paths blocked
+  identically, so this is a blanket provider-side timeout, not a gateway
+  code issue. Healthy again by 1414 with an empty `failing` list. `/api/contracts`
+  `changes` for this cycle is entirely the ABS recovery: thirteen assertions
+  moving from `504` (or `absent`) back to their expected `200`/`404`/content-type
+  values, all `verdict: ok`. This specific full-outage 504 shape has not
+  appeared for ABS before in this file; prior ABS blips (cycles 1364, 1371,
+  1403) were `gateway_issue` only (direct path staying healthy while the
+  gateway path failed), not a blanket 504 across both paths.
+- ILO: `/api/history` shows ILO healthy through cycle 1413, then
+  `gateway_issue` at 1414 (current): gateway metadata failed with `Error:
+  Client error '403 Forbidden' for url
+  'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`, gateway data failed
+  with `probe status: error; HTTP 403 from provider.`, both after 2 attempts.
+  All three direct checks passed (metadata 200, data 200 with 119
+  observations, sample `8.973`/`2011`, json 200). `/api/contracts` shows all
+  twelve ILO assertions `ok` (`references:contentconstraint` stays `ignored`,
+  the known architectural fact), and `/api/contracts` `changes` has no ILO
+  entries, so no contract flipped this cycle -- the block is isolated to the
+  listing-style gateway request. No other endpoint changed status across
+  cycles 1411-1414.
+
+**Live recheck:** `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` direct,
+twice, just now -- `200` both times. Re-querying `/api/status` a few minutes
+after the first read still shows ILO `gateway_issue`, "direct path OK;
+gateway path failing" -- not yet cleared. ABS was not live-rechecked since it
+had already recovered by the time this run started; the monitor's own two
+clean cycles (1413 recovered by 1414, plus `/api/status` at read time) are
+sufficient confirmation.
+
+**Classification:**
+- ABS `provider_down`: theirs. Blanket 504 on gateway and direct, metadata
+  and data alike. Nothing to fix in our code.
+- ILO `gateway_issue` per the monitor (direct path OK, gateway path failing)
+  -> nominally "ours," but this is the long-catalogued recurring
+  Cloudflare/WAF 403 pattern against ILO's gateway path specifically (most
+  recently documented at cycles 1390-1392, cleared by 1393), not a new bug.
+  The direct path, hitting the same URL with the same request shape,
+  succeeds both in the monitor's own check and in this routine's live
+  recheck, so no gateway code change is implicated.
+
+**New or chronic:**
+- ABS: new shape (first full blanket-504 `provider_down`), but a single
+  isolated cycle that cleared on its own, consistent with a transient
+  provider timeout rather than a new standing pattern.
+- ILO: chronic. Re-derived from `/api/history?hours=240` (119 cycles, ~10
+  days): non-healthy ILO cycles at 1295, 1301, 1305-1306, 1309, 1312,
+  1316, 1318, 1320, 1323, 1327-1328, 1330, 1333, 1342-1345, 1354-1355,
+  1363, 1366, 1378, 1382, 1385, 1389-1390, 1392, and now 1414. The gap
+  from the previous occurrence (cycle 1392, 2026-11-18T04:01Z) to this one
+  (cycle 1414, 2026-11-20T00:01Z) is about 44 hours -- the longest clean
+  stretch in the whole 10-day catalogue, where prior gaps ran from a few
+  hours up to about a day. Not an acceleration; if anything the pattern has
+  been recurring less often lately.
+
+**Recommended action:** none from this routine for either. ABS: watch for a
+repeat of the blanket-504 shape; if it recurs, that would be new information
+worth escalating since all three prior ABS incidents were gateway-only. ILO:
+continue watching recurrence frequency and shape; the block sits on the
+provider's edge, not in the gateway, so no code fix indicated.
+
+**Could not determine:** whether ABS's 504 was a one-off provider blip or the
+start of a less-reliable period for that endpoint (one cycle is not enough to
+tell); whether ILO's unusually long 44h quiet stretch before this occurrence
+reflects a real change in the provider's blocking cadence or is coincidental
+timing.
+
+## 2026-11-19T18:42Z - cycle 1411
+
+**Changed:** UNICEF recovered, `degraded` -> `healthy`.
+
+**Previous state:** cycle 1408, read from this branch's own state file (the
+state-discovery scan returned this same branch as the newest; `main` carries
+the same commit).
+
+**Cycle saw:**
+- UNICEF: all checks passing at cycle 1411 (started 2026-11-19T18:01Z). The
+  three checks that had been failing (`gateway data`, `direct data`, `direct
+  json`, all HTTP 404) now return clean, and `constraint:availableconstraint`
+  flipped back from `broken` (expected `200`, observed `404`) to `ok`
+  (`/api/contracts` `changes` array: `was: "404", now: "200"`). This ends a
+  continuous failure that ran from cycle 1395 through cycle 1410 -- 16 cycles,
+  roughly 32 hours.
+- No other endpoint changed status between cycles 1408 and 1411 (checked
+  1409 and 1410 too). ESTAT, which flapped once at cycle 1407, has stayed
+  healthy since cycle 1408; nothing new there.
+- `/api/contracts` reports one other change this cycle: the known cosmetic
+  charset/version-order flip on `encoding:structure_xml` for ILO, verdict
+  `ok` -- not an incident, consistent with prior runs.
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1411. No
+  monitor-health concerns.
+
+**Live recheck:** confirmed live against the provider directly (not just the
+monitor's own cycle). `GET` against UNICEF's direct data path
+(`/data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1`)
+returned HTTP 200 with a structure-specific data payload; the same URL with
+an SDMx-JSON `Accept` header returned HTTP 200; and
+`/availableconstraint/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T` returned HTTP
+200. All three agree with the monitor's cycle-1411 observation -- this is a
+genuine provider-side recovery, not a monitor artifact.
+
+**Classification:** provider-side recovery. The prior failure was `degraded`
+(direct and gateway paths both failing with HTTP 404), which per the skill's
+vocabulary was never "ours" to fix; its disappearance is UNICEF's metadata
+server coming back, not a gateway change.
+
+**History:** new as of cycle 1411, ending a run that had been continuous
+since cycle 1395 (first seen in the baseline run's open items).
+
+**Recommended action:** none. Close the open item tracking this failure.
+Resume normal monitoring; re-open only if it recurs.
+
+**Could not determine:** whether UNICEF's server-side issue was a deploy, a
+dataset retirement that got reverted, or an unrelated infrastructure fix --
+the provider gives no changelog signal visible from these checks.
+
+## 2026-11-19T12:42Z - cycle 1408
+
+**Changed:** one event since cycle 1405 (last recorded state), already resolved by the time of this run.
+1. ESTAT healthy (cycle 1406) -> `gateway_issue` (cycle 1407) -> healthy (cycle 1408, current). Resolved.
+
+**Previous state:** cycle 1405, read from this branch's own file (the state-discovery scan returned this same branch as the newest; `main` carries the same commit).
+
+**Cycle saw:**
+- ESTAT: single failing check at cycle 1407 (2026-11-19T10:01Z), `gateway metadata: Error:` -- the same chronic empty-exception message traced to `tools/sdmx_tools.py` (~lines 207-209), previously seen on ABS, ESTAT, ECB and IMF. Cleared by cycle 1408 (2026-11-19T12:01Z), no further sign.
+- UNICEF: unchanged. Still `degraded`, same three failing checks (`gateway data`, `direct data`, `direct json`, all HTTP 404), same `constraint:availableconstraint` contract `broken` (expected `200`, observed `404`). Metadata/structure still `200`. Continuously failing from cycle 1395 through 1408 (14 cycles, ~28h).
+- No other endpoint changed status across cycles 1405-1408. `/api/contracts` reports two `changes` this cycle, both the known cosmetic charset/version-order flip on `encoding:structure_xml` (ILO and OECD), verdict `ok` both times -- not an incident. The matrix shows only the two already-known standing items (STATSNZ `auth:listing` capability_appeared, open since cycle 60; UNICEF `constraint:availableconstraint` broken, as above).
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1408. No monitor-health concerns.
+
+**Live recheck:** ESTAT already resolved by the time of this run (`/api/status` for cycle 1408 shows ESTAT `all checks passing`, cycle finished 2026-11-19T12:02Z, read at 2026-11-19T12:42Z); no separate direct recheck needed since the monitor's own later cycle (1408) already shows recovery. UNICEF not re-rechecked live this run since its shape has not changed from the last run's own live-verified state.
+
+**Classification:** ESTAT `gateway_issue` while it lasted -- **ours**, not the provider's; same standing empty-exception bug, not newly introduced. UNICEF `degraded`, provider-side -- gateway and direct data paths fail identically (HTTP 404), nothing to fix in our code.
+
+**New or chronic:** ESTAT -- another occurrence of the long-running empty-"Error:" exception bug, previously seen on ABS (many times, most recently cycle 1403), ESTAT itself (cycles 1143, 1335, 1365, 1371, 1395), ECB (cycles 1337, 1339-adjacent, 1345, 1357, 1385-1386, 1388) and IMF (cycle 1368). Self-clears within one cycle each time; the underlying bug has never been fixed. UNICEF -- chronic, unchanged, now 14 cycles (~28h) since onset at cycle 1395.
+
+**Recommended action:** ESTAT needs no per-occurrence action; the standing recommendation to fix the empty-exception-message bug in `tools/sdmx_tools.py` still stands, now with a fifth occurrence on a fourth distinct provider since it was first traced. UNICEF: still watching; approaching 30 hours with no change in shape.
+
+**Could not determine:** whether this ESTAT occurrence and the prior occurrences (on ESTAT itself and on the other three providers) share one root cause in the exception handler, or are coincidentally-timed separate faults producing the same empty message.
+
+## 2026-11-19T06:43Z - cycle 1405
+
+**Changed:** one event since cycle 1402 (last recorded state), already resolved by the time of this run.
+1. ABS healthy (cycle 1402) -> `gateway_issue` (cycle 1403) -> healthy (cycle 1404, cycle 1405, current). Resolved.
+
+**Previous state:** cycle 1402, read from this branch's own file (the state-discovery scan returned this same branch as the newest; `main` carries the same commit).
+
+**Cycle saw:**
+- ABS: single failing check at cycle 1403 (2026-11-19T02:01Z), `gateway metadata: Error:` -- the chronic empty-exception message traced to `tools/sdmx_tools.py` (~lines 207-209), the same bug previously traced on ABS, ESTAT, ECB and IMF in prior entries. Cleared by cycle 1404 (2026-11-19T04:01Z) with no further sign through 1405.
+- UNICEF: unchanged. Still `degraded`, same three failing checks (`gateway data`, `direct data`, `direct json`, all HTTP 404), same `constraint:availableconstraint` contract `broken` (expected `200`, observed `404`). Metadata/structure still `200`. Continuously failing from cycle 1395 through 1405 (11 cycles, ~22h).
+- No other endpoint changed status across cycles 1402-1405. `/api/contracts` reports zero `changes` this cycle; the matrix shows only the two already-known standing items (STATSNZ `auth:listing` capability_appeared, open since cycle 60; UNICEF `constraint:availableconstraint` broken, as above).
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1405. No monitor-health concerns.
+
+**Live recheck:**
+- ABS: already resolved by the time of this run (current `/api/status` for cycle 1405 shows ABS gateway metadata `ok: true`); no separate direct recheck needed since the monitor's own later cycles (1404, 1405) already show recovery.
+- UNICEF: re-ran the wildcard probes live, since it has now persisted past the point the previous entry flagged for a re-check. `GET /data/UNICEF,GLOBAL_DATAFLOW,1.0/all` -> `404`. `GET /availableconstraint/UNICEF,GLOBAL_DATAFLOW,1.0/all` -> `404`. `GET /datastructure/UNICEF,GLOBAL_DATAFLOW` -> `200`. Matches the cycle exactly; still no data by any key, structure still intact.
+
+**Classification:** ABS `gateway_issue` while it lasted -- **ours**, not the provider's; same standing empty-exception bug, not newly introduced. UNICEF `degraded`, provider-side -- gateway and direct data paths fail identically (HTTP 404), so nothing to fix in our code.
+
+**New or chronic:** ABS -- another occurrence of the long-running empty-"Error:" exception bug, previously seen on ABS (many times), ESTAT (cycles 1143, 1335, 1365, 1371, 1395), ECB (cycles 1337, 1339-adjacent, 1345, 1357, 1385-1386, 1388) and IMF (cycle 1368). Each occurrence self-clears within one or two cycles; the underlying bug itself has never been fixed. UNICEF -- chronic, unchanged, now 11 cycles (~22h) since onset at cycle 1395.
+
+**Recommended action:** ABS needs no per-occurrence action; the standing recommendation to actually fix the empty-exception-message bug in `tools/sdmx_tools.py` still stands and grows stronger with each recurrence (now traced on four providers). UNICEF: still watching; the wildcard-data outage has not resolved and has not changed shape in 22+ hours, so this now looks less like a transient flap and more like either a sustained provider-side incident or a quiet retirement of the dataflow's data (structure/metadata still intact, so not a full withdrawal).
+
+**Could not determine:** whether ABS's cycle-1403 failure and the prior occurrences on other providers share a single root cause in the exception handler, or are coincidentally-timed separate faults that happen to produce the same empty message. Also could not determine, for UNICEF, whether the data layer is mid-outage, mid-maintenance, or has quietly dropped this dataflow's observations server-side; 22+ hours with no change in shape does not by itself distinguish those.
+
+## 2026-11-18T12:43Z - cycle 1396
+
+**Changed:** two events since cycle 1393 (last recorded state).
+1. UNICEF healthy (cycles 1393-1394) -> `degraded` (cycle 1395) -> `degraded` (cycle 1396, current). **Not yet resolved**, sustained across two consecutive cycles (at least 4h).
+2. ESTAT healthy (cycle 1394) -> `gateway_issue` (cycle 1395) -> healthy (cycle 1396, current). Already resolved.
+
+**Previous state:** cycle 1393, read from this branch's own file (the state-discovery scan returned this same branch as the newest; `main` carries the same commit).
+
+**Cycle saw:**
+- UNICEF: failing checks are `gateway data`, `direct data`, `direct json`, all `probe status: empty; HTTP 404 -- no data found for this query` / `HTTP 404`, plus the `constraint:availableconstraint` contract assertion gone `broken` (expected `200`, observed `404`). Metadata (gateway and direct) still returns `200`. First seen at cycle 1395 (2026-11-18T10:01Z), still present at 1396 (2026-11-18T12:01Z).
+- ESTAT: single failing check `gateway metadata: Error:` at cycle 1395 only -- the chronic empty-exception message traced to `tools/sdmx_tools.py` (~lines 207-209), same bug noted recurring on ABS/ESTAT/ECB/IMF in prior entries. Cleared by cycle 1396 with no further sign.
+- No other endpoint changed status across cycles 1394-1396. `/api/contracts` `changes` for this cycle are the known cosmetic charset/version param-order flip on ABS and OECD `encoding:structure_xml` (`verdict: ok`), not incidents.
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1396. No monitor-health concerns.
+
+**Live recheck (UNICEF only, ESTAT already resolved by the time of this run):**
+- Direct data probe `GET /data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1` -- `404`, body `No data for data query against the dataflow: urn:...Dataflow=UNICEF:GLOBAL_DATAFLOW(1.0)`. Matches the cycle.
+- Widened the probe to rule out a single retired series: `GET /data/UNICEF,GLOBAL_DATAFLOW/.CME_MRY0T4._T` (any country) and `GET /data/UNICEF,GLOBAL_DATAFLOW/all` (fully wildcard, any series) both also `404`, body `No Data for Query`. So this is not one series going stale -- no data at all currently comes back from this dataflow, by any key.
+- Structure still answers: `GET /dataflow/UNICEF/GLOBAL_DATAFLOW/latest` -- `200`, dataflow is present, final, version 1.0, unchanged ("Cross-sector indicators"). `GET /datastructure/UNICEF/GLOBAL_DATAFLOW?references=all` -- `404 No Results Found`, consistent with the data-side outage rather than the dataflow being withdrawn.
+- Network sanity: ABS, BIS, ECB, OECD all answered normally (`200`) in the same window, so this is not a network problem on our end.
+
+**Classification:** UNICEF `degraded`, provider-side -- gateway and direct data paths fail identically (`404`), so this is not `gateway_issue`; nothing to fix in our code. ESTAT `gateway_issue` while it lasted, same standing bug, not newly introduced.
+
+**New or chronic:** UNICEF -- new shape of a previously-seen pattern. The skill's known flap list records UNICEF HTTP 503 at cycle 2 (ancient, different error) and this same probe query failed once before at cycle 1386, recovering by the next cycle. This time it has held for two consecutive cycles and widened on live recheck to "no data by any key," which the single-cycle 1386 flap did not show. Treat as escalated, not yet confirmed as the same self-clearing flap. ESTAT -- chronic, the same empty-"Error:" exception bug reported recurring across ABS/ESTAT/ECB/IMF in prior entries; last run's state noted it "did not recur that run," so this is simply its next occurrence.
+
+**Recommended action:** watch UNICEF for one more cycle before escalating further; if cycle 1397 is still `404` on the wildcard probe this stops looking like a flap and starts looking like a provider-side outage or a dataflow being quietly rebuilt. No action needed for ESTAT beyond the existing standing note about the exception-handling bug.
+
+**Could not determine:** whether UNICEF's data layer is mid-outage, mid-maintenance, or rebuilding the dataflow's contents server-side; the structure/metadata endpoints giving no hint either way. Also could not determine whether this is related to the single-cycle flap at 1386, or a separate event.
+
+## 2026-11-18T06:43Z - cycle 1393
+
+**Changed:** one event since cycle 1390 (last recorded state), already resolved by the time of this run.
+1. ILO `provider_down` (cycle 1390, current) -> healthy (cycle 1391) -> `degraded` (cycle 1392) -> healthy (cycle 1393, current). Resolved, but flapped again on the way back.
+
+**Previous state:** cycle 1390, read from this branch's own file (the state-discovery scan returned this same branch as the newest; `main` carries the same commit).
+
+**Cycle saw:**
+- ILO: `/api/history` shows the `provider_down` from cycle 1390 cleared by cycle 1391 (healthy, matching every prior occurrence of this pattern clearing within one cycle). It then degraded again at cycle 1392 with the standard direct-only shape (`direct metadata/data/json: HTTP 403`, gateway path clean), and was healthy again at cycle 1393. `/api/contracts` `changes` for this cycle are entirely ILO assertions moving from `403` back to their expected values (`200`, `404`, the structure XML content-type, etc.), all `verdict: ok` -- confirms the recovery rather than adding a new finding.
+- No other endpoint changed status across cycles 1391-1393: all eleven others stayed healthy throughout.
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1393. No monitor-health concerns.
+
+**Live recheck:**
+- ILO: `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` direct, just now -- `200`. Matches cycle 1393's healthy status.
+- Network sanity: ECB (`200`) and OECD (`200`) direct both answered normally at the same time.
+
+**Classification:** `provider_down` / `degraded`, theirs both times -- blanket or direct-only 403, no gateway-side code involvement at either flap. Nothing to fix in our code.
+
+**New or chronic:** chronic. This is the same standing ILO direct-path-403 pattern reported in every run back through cycle 1345 (see prior entries). The gap from provider_down (1390) to the next flap (degraded at 1392) is 4 hours, within the previously observed 4-8h range. Not an acceleration, and the gateway path was not involved in either flap this time, unlike cycle 1390's escalation.
+
+**Recommended action:** none beyond continued watching. The pattern remains self-clearing within one to two cycles every time observed so far.
+
+**Could not determine:** whether this pattern will keep recurring at this cadence indefinitely, or whether it reflects an ILO-side rate limit or maintenance window that could someday stop clearing on its own.
+
+## 2026-11-18T00:43Z - cycle 1390
+
+**Changed:** two events since cycle 1387 (last recorded state).
+1. ECB healthy (cycle 1387) -> `gateway_issue` (cycle 1388) -> healthy (cycles 1389-1390, current). Already resolved.
+2. ILO healthy (cycles 1387-1388) -> `degraded` (cycle 1389) -> `provider_down` (cycle 1390, current). **Not yet resolved** as of this run.
+
+**Previous state:** cycle 1387, read from this same branch's own file (current branch was already at the tip the state-discovery scan returned; `main` carries the same commit).
+
+**Cycle saw:**
+- ECB: `/api/history` shows cycle 1388 `gateway_issue`, failing check `gateway metadata: Error:` -- the chronic empty-exception message, same bug previously traced to `tools/sdmx_tools.py`. Direct path and gateway data/json were unaffected. By cycle 1389 ECB was back to healthy, and stayed healthy through 1390.
+- ILO: cycle 1389 `degraded`, failing `direct metadata/data/json: HTTP 403` only, gateway path clean -- the standard chronic shape. Cycle 1390 escalated to `provider_down`: gateway metadata now also fails (`Error: Client error '403 Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`), gateway data fails (`probe status: error; HTTP 403 from provider.`), and all three direct checks still 403. All ten of ILO's contract assertions read `broken` as a side effect (standard for this pattern, not a separate finding).
+- `/api/contracts` `changes` array has one entry: ABS `encoding:structure_xml` content-type parameter order flipped (`version=2.1; charset=utf-8` -> `charset=utf-8; version=2.1`), verdict stays `ok` throughout -- the known cosmetic flip, not reportable.
+- `stale: false`, `gateway_up: true`, `drift: []` at cycle 1390. No monitor-health concerns.
+
+**Live recheck:**
+- ILO: `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` direct, just now -- still `403`. Matches cycle 1390; not yet recovered.
+- Network sanity: ECB (`200`) and OECD (`200`) direct both answered normally at the same time, so the ILO 403 is provider-side, not this routine's network.
+
+**Classification:**
+- ECB: `gateway_issue`, ours -- the chronic empty `str(e)` exception-swallowing bug in `tools/sdmx_tools.py` (around lines 207-209), not a provider outage; direct path never failed.
+- ILO: `provider_down`, theirs -- blanket 403 on gateway and direct, metadata and data alike. Nothing to fix in our code.
+
+**New or chronic:**
+- ECB: this is the **second** ECB gateway-side incident in close succession -- the previous run (cycle 1385-1386, recorded cycle 1387) flagged ECB's first incident since cycle 43 and said "a second incident this soon would be the real news." This happened only two hours after that one fully resolved. Both incidents show the same chronic empty-error gateway bug, not a provider-side ECB problem; worth a maintainer's eye on `tools/sdmx_tools.py`'s generic exception handling now that it has hit ECB twice in one day after months of quiet.
+- ILO: chronic, latest occurrence of the standing direct-path-403 pattern (now escalated to also block the gateway path). Gap from the previous recovery (cycle 1386, 1387 healthy) to this failure's onset (cycle 1389) is about 4 hours, within the previously observed 4-8h range -- not an acceleration.
+
+**Recommended action:** watch next run for whether ILO has recovered (if `provider_down` persists past one more cycle, that would be new for this pattern, which has not previously held past a single `provider_down` cycle). The ECB empty-error bug is the one open code question: it has now recurred often enough (ABS, ESTAT, ECB x2 in one day, IMF) that fixing the exception message in `tools/sdmx_tools.py` would make future entries in this file far more informative, though this routine only reports and does not fix.
+
+**Could not determine:** whether ILO's current `provider_down` cycle will clear on its own as every prior occurrence has, or whether the gateway-path involvement this time (versus direct-only in most past occurrences) signals something different upstream.
+
 ## 2026-11-17T18:45Z - cycle 1387
 
 **Changed:** three events since cycle 1384 (last recorded state), all already resolved by the time of this run.
@@ -496,6 +4040,582 @@ status changes. `stale` is false, `gateway_up` is true. STATSNZ
 unchanged), carried forward as an open item, not re-reported as news. No new
 contract assertion reached `broken`.
 
+## 2026-11-12T00:43Z - cycle 1318
+
+**Changed:** ILO `degraded` (contract-only) -> `provider_down` (all checks failing).
+
+**Previous state:** cycle 1315, read from branch
+`claude/sleepy-dijkstra-nnjay3` (the newest state found across branches;
+`main` is still at cycle 1285's PR #355). At cycle 1315 ILO was `degraded`
+with only the contract layer 403'ing (`references:all`,
+`references:descendants`, `references:parentsandsiblings`); core
+gateway/direct checks were all passing. All other eleven endpoints were
+healthy and remain healthy now.
+
+**ILO**
+**Cycle saw (via `/api/history`):** 1316 `gateway_issue` (gateway metadata +
+data 403, direct paths ok) -> 1317 healthy -> 1318 `provider_down`: every
+check failing with HTTP 403 on both paths (gateway metadata, gateway data,
+direct metadata, direct data, direct json). `/api/contracts` shows nine
+assertions flipped `200`/`500` -> `403` this cycle (`references:all`,
+`references:children`, `references:contentconstraint`,
+`references:descendants`, `references:none`, `references:parents`,
+`references:parentsandsiblings`, `errors:missing_artefact`,
+`constraint:availableconstraint`), all verdict `broken` - a direct
+reflection of the whole endpoint 403'ing, not nine separate findings.
+**Live recheck:** direct call to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returned `403`
+twice in a row (2s apart). Not yet resolved as of this run.
+**Network check:** at the same time, a direct call to ECB
+(`data-api.ecb.europa.eu`) returned `200` normally, so this is not a
+network problem on the monitor's or this routine's end.
+**Classification:** `provider_down` - metadata failing on both the gateway
+and direct path, so there is nothing to fix in our code. This is the same
+recurring Cloudflare/WAF 403 pattern already logged for ILO (cycle 32, 1150,
+1162, 1168, 1171, 1198, 1201, 1213, 1222, 1234, 1243, 1246, 1268, 1270, 1272,
+1282, 1292-1293, 1295, 1301, 1305-1306, 1309, 1312, 1315, 1316, now 1318),
+which has self-resolved within 1-2 cycles every prior time including the two
+other full `provider_down` hits in just the last two days (cycles 1301 and
+1306, both cleared by the very next cycle).
+**New or chronic:** chronic, recurring pattern; escalated in severity from
+the contract-only 403 seen at the last run to a full provider_down this
+cycle, but the underlying cause (Cloudflare/WAF flakiness against
+`sdmx.ilo.org`) is the same one tracked for months.
+**Recommended action:** none. Watch the next cycle; every prior
+`provider_down` occurrence for ILO cleared on its own within one or two
+cycles, and today's network check rules out a problem on our side.
+**Could not determine:** why Cloudflare/WAF is blocking `sdmx.ilo.org`
+requests on this particular pattern, as in every prior occurrence.
+
+**Other open items carried forward, unchanged this cycle:**
+- STATSNZ `auth:listing` reads `capability_appeared`, first seen cycle 60,
+  still present at cycle 1318. No new change; not re-reported in detail.
+- `main` is still only through cycle 1285's PR #355, unchanged since at
+  least the 1306, 1309, 1312, and 1315 runs. This run's merge-to-main
+  attempt is reported separately in session output; if it fails too, these
+  findings stay on this branch for the next run's branch scan to pick up.
+- 159 `claude/` triage branches on origin as of this run (up from 158 at
+  cycle 1315). Well above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT/IMF/STATSNZ direct json checks are
+  skipped by design (each ignores or rejects the JSON `Accept` header);
+  BIS/ILO/IMF `references:contentconstraint` reads `ignored` (accepted and
+  silently dropped); `encoding:structure_xml` Content-Type parameter order
+  still flips cosmetically from time to time across ABS/FBOS/ILO/SBS/OECD,
+  verdict stays `ok`.
+
+## 2026-11-11T18:44Z - cycle 1315
+
+**Changed:** ILO healthy -> `degraded` (contract broken: `references:all`,
+`references:descendants`, `references:parentsandsiblings`, all 200 -> 403).
+
+**Previous state:** cycle 1312, read from branch
+`claude/sleepy-dijkstra-hmvmow` (the newest state found across branches; `main`
+is still at cycle 1285's PR #355). ILO was recorded `gateway_issue` at 1312 but
+`/api/history` shows it healthy again by 1313 and stayed healthy through 1314.
+
+**ILO**
+**Cycle saw:** cycle 1315 (started 2026-11-11T18:01:22Z): core checks (gateway
+metadata/data, direct metadata/data/json) all passing, but three contract
+assertions that query `?references=...` on the structure endpoint got `403`
+instead of `200`: `all`, `descendants`, `parentsandsiblings`. `references:none`,
+`references:children`, and `references:parents` all read `ok` (200) the same
+cycle. `/api/history` does not show this change at all for ILO, since history
+is computed from the core checks only and contracts are a separate layer (the
+monitor bug noted in earlier runs); `/api/status` and `/api/contracts` are the
+only places this shows up.
+**Live recheck:** disagreement, and the disagreement itself is informative.
+First live pass just now: `none`=200, `children`=403, `parents`=403, `all`=200,
+`descendants`=200, `parentsandsiblings`=200 (the exact opposite pattern from
+the cycle). Three more passes seconds apart: two passes all 200 across every
+value, the third pass flipped `parentsandsiblings` and `none` to 403. This is
+request-by-request flakiness, not a problem tied to any specific `references`
+value.
+**Classification:** `degraded` per the monitor, contract-level only - no gateway
+checks failed, so this is provider-side, not a gateway bug. This is the same
+long-running ILO Cloudflare/WAF 403 flakiness logged repeatedly before (cycles
+32, 1150, 1162, 1168, 1171, 1198, 1201, 1213, 1222, 1234, 1243, 1246, 1268,
+1270, 1272, 1282, 1292-1293, 1295, 1301, 1305-1306, 1309, 1312), this time
+landing on the contract-check layer's reference-value probes instead of the
+core metadata/data checks. Cycle 1213 previously saw the identical shape
+(contract-only, `references:*` 200->403) and self-resolved.
+**New or chronic:** chronic; not new behaviour, just a different subset of
+requests hit by the same flakiness this cycle.
+**Network check:** other providers answered normally in this cycle's own
+`/api/status` (ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ, UNICEF
+all healthy), and plain ILO requests also succeeded repeatedly during the live
+recheck, so this is not a network problem on the monitor's or this routine's
+end.
+**Recommended action:** none beyond watching; this pattern has always cleared
+within one to a few cycles in every prior occurrence and has never traced to a
+gateway code defect.
+**Could not determine:** the root cause on ILO's/Cloudflare's side of the 403
+flakiness, as in every prior occurrence of this pattern.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1315, no change from 1312-1314.
+
+**Open items carried forward, unchanged this run:**
+- STATSNZ `auth:listing` reads `capability_appeared`, first seen cycle 60,
+  still present at cycle 1315. Not re-reported in detail.
+- 158 `claude/` triage branches on origin as of this run (up from 157 at cycle
+  1312). Well above the 20 the skill flags for pruning; not actioned by this
+  read-only routine.
+- `main` is still at cycle 1285's PR #355, unchanged since at least the 1306,
+  1309, and 1312 runs. This run's own merge-to-main attempt is reported
+  separately in the session output.
+- Monitor bug noted previously and reconfirmed this run: `/api/history`
+  computes status without contracts, so a contract-only `degraded` state (like
+  this cycle's ILO) never shows up in `/api/history`, only in `/api/status` and
+  `/api/contracts`.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no practical
+  constraint support; ESTAT direct json check is skipped by design (Eurostat
+  returns 406 for SDMx-JSON); IMF direct json check is skipped by design (IMF
+  ignores the JSON Accept header and returns XML); STATSNZ direct json check is
+  skipped by design (Stats NZ ignores the JSON Accept header and returns CSV);
+  BIS/ILO/IMF `references:contentconstraint` reads `ignored` (accepted and
+  silently dropped); `encoding:structure_xml` Content-Type charset/version
+  parameter order flips cosmetically from time to time across
+  ABS/FBOS/ILO/SBS/OECD, verdict stays `ok` as always.
+
+## 2026-11-11T12:43Z - cycle 1312
+
+**Changed:** ECB `degraded` (1309) -> healthy (already resolved); ILO
+`degraded` (1309) -> `gateway_issue` (1312, new occurrence, already
+resolved); ESTAT flapped to `gateway_issue` at cycle 1311 and recovered by
+1312.
+
+**Previous state:** cycle 1309, read from branch
+`claude/sleepy-dijkstra-6pr90d` (the newest state found across branches).
+That run had already closed out ILO and ECB issues from cycle 1309 itself;
+this run picks up what happened afterward, at cycles 1310-1312.
+
+**ECB**
+**Cycle saw:** cycle 1309 `degraded` (direct data `ReadTimeout:`, carried
+over from the previous run's entry). Cycle 1310 `gateway_issue`: `gateway
+data: probe status: error; Network or transport error — provider
+unreachable`. Cycles 1311 and 1312 (current) both fully healthy.
+**Live recheck:** not needed; the monitor's own cycle 1311 and 1312 runs
+already show ECB passing all checks, and this run's current `/api/status`
+confirms healthy right now.
+**Classification:** provider-side transient (`gateway_issue` at 1310,
+network/transport error reaching the provider); nothing to fix in our code.
+**New or chronic:** chronic recurring pattern, same family as the ECB
+self-resolving occurrences already logged (cycles 1242, 1282, 1286-1288,
+1293-1295, 1299, 1301, 1305, 1309). New as of cycle 1310, cleared by 1311.
+**Recommended action:** none.
+**Could not determine:** nothing outstanding.
+
+**ILO**
+**Cycle saw:** cycles 1310 and 1311 fully healthy. Cycle 1312 (current)
+`gateway_issue`: `gateway metadata: Error: Client error '403 Forbidden' for
+url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`, `gateway data:
+probe status: error; HTTP 403 from provider.`; both direct checks healthy.
+Contract matrix at cycle 1312 shows `auth:listing`, `constraint:
+availableconstraint`, `errors:missing_artefact`, and `dialect:sdmx3`/
+`encoding:structure_xml` all reading `403` or `skipped`, same block as the
+status check, not independent regressions.
+**Live recheck:** direct metadata (`GET
+https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`) and direct data (`GET
+https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....
+?firstNObservations=1`) both returned `200` just now. Fully recovered
+already.
+**Classification:** provider-side (Cloudflare/403 block on `sdmx.ilo.org`
+affecting the gateway's request specifically while direct access from here
+succeeds; `gateway_issue` label from the monitor is literal but the root
+cause sits with the provider's edge, not our code).
+**New or chronic:** chronic recurring pattern, same family as cycles 32,
+1150, 1162, 1168, 1268, 1270, 1272, 1282, 1292-1293, 1295, 1301, 1305-1306,
+1309. New as of cycle 1312, after two clean cycles (1310-1311), and already
+cleared by the time this run checked live.
+**Recommended action:** none; same self-resolving shape as before. Worth
+escalating only if a future occurrence fails to clear within a cycle or two.
+**Could not determine:** nothing outstanding.
+
+**ESTAT**
+**Cycle saw:** cycle 1311 `gateway_issue`: `gateway metadata: Error:` with
+an empty error body, same shape as the known ABS/ESTAT empty-exception-body
+bug in `tools/sdmx_tools.py`. Cycle 1312 (current) fully healthy again.
+**Live recheck:** not needed; already resolved by the next cycle and
+confirmed healthy in the current `/api/status`.
+**Classification:** ours (`gateway_issue`), but self-resolved; the
+underlying empty-error-body bug remains unfixed in code and this routine
+only commits to `docs/monitor/`.
+**New or chronic:** chronic recurring pattern (list_dataflows timeout /
+empty-error-body family), new occurrence at cycle 1311, cleared by 1312.
+**Recommended action:** none for this occurrence; the empty-body bug itself
+is still open and worth a real fix at some point.
+**Could not determine:** nothing outstanding for this occurrence.
+
+**Other findings:** `/api/contracts` shows the usual ABS
+`encoding:structure_xml` Content-Type parameter order flip (`was` has
+`version` before `charset`, `now` has them swapped), verdict stays `ok`.
+STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) is still
+present; not re-reported since nothing changed. Architectural facts (ILO
+`/availableconstraint/` 500, ESTAT constraint support, BIS/ILO/IMF
+`references:contentconstraint` reading `ignored`, the by-design skipped
+direct-json checks on ESTAT/IMF/STATSNZ) hold as before. 157 `claude/`
+triage branches found on origin this run, up from 156 at cycle 1309.
+`main` is still only through cycle 1285's PR #355, unchanged since at least
+the 1306 run; this run's own merge-to-main attempt is reported separately
+in the session output.
+
+## 2026-11-11T06:43Z - cycle 1309
+
+**Changed:** ILO healthy (1307-1308) -> degraded (already resolved); ECB
+healthy (1307-1308) -> degraded (already resolved).
+
+**Previous state:** cycle 1306, read from branch
+`claude/sleepy-dijkstra-m9miek` (the newest state found across branches). At
+cycle 1306 ILO was `provider_down`, ECB was healthy; cycles 1307 and 1308
+were both fully healthy for all twelve endpoints.
+
+**ILO**
+**Cycle saw:** cycle 1309 (current) `degraded`: gateway metadata ok, gateway
+data `probe status: error; HTTP 403 from provider`, direct metadata/data/json
+all `HTTP 403`. Ten contract assertions read `broken` (`auth:listing`,
+`constraint:availableconstraint`, `errors:missing_artefact`, and all seven
+`references:*` checks), all symptoms of the same block, not independent
+regressions.
+**Live recheck:** direct metadata (`GET
+https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`)
+and direct data (`/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`)
+both returned `200` just now. Fully recovered already.
+**Classification:** provider-side (Cloudflare/403 block on `sdmx.ilo.org`,
+gateway correctly surfacing the provider's rejection; nothing to fix in our
+code).
+**New or chronic:** chronic recurring pattern, same family as cycles 32,
+1150, 1162, 1168, 1268, 1270, 1272, 1282, 1292-1293, 1295, 1301, 1305-1306.
+This occurrence is new as of cycle 1309, after two clean cycles (1307-1308)
+in between, and had already cleared by the time this run checked live.
+**Recommended action:** none; this is the same self-resolving shape ILO has
+shown repeatedly. Only worth escalating if a future occurrence does not
+clear within a cycle or two, as 1305-1306 briefly looked like it might.
+**Could not determine:** nothing outstanding; both the cycle-time failure and
+the live recheck gave a consistent picture.
+
+**ECB**
+**Cycle saw:** cycle 1309 (current) `degraded`: direct data
+`ReadTimeout:` after 30832ms. Several contract assertions (`auth:listing`,
+`encoding:structure_xml`, `references:all`, `references:contentconstraint`,
+`references:none`) read `skipped` for the same reason, not `broken`.
+**Live recheck:** direct data (`GET
+https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`
+with `Accept: text/csv`) returned `200` in about 1.2s just now. Fully
+recovered already.
+**Classification:** provider-side transient timeout, resolved by the time
+of this check; nothing to fix in our code.
+**New or chronic:** chronic recurring pattern, same family as the
+self-resolving ECB occurrences already logged (cycles 1242, 1282, 1286-1288,
+1293-1295, 1299, 1301, 1305). New as of cycle 1309, after two clean cycles
+(1307-1308).
+**Recommended action:** none.
+**Could not determine:** nothing outstanding.
+
+**Other findings:** `/api/contracts` shows the usual ABS
+`encoding:structure_xml` Content-Type parameter order flip (`was` has
+`version` before `charset`, `now` has them swapped), verdict stays `ok`.
+Architectural facts (ILO `/availableconstraint/` 500, ESTAT constraint
+support, BIS/ILO/IMF `references:contentconstraint` reading `ignored`, the
+by-design skipped direct-json checks on ESTAT/IMF/STATSNZ) hold as before.
+156 `claude/` triage branches found on origin this run, up from 155 at
+cycle 1306. `main` is still only through cycle 1285's PR #355, unchanged
+since the 1306 run's merge attempt; this run's own merge-to-main attempt is
+reported separately in the session output.
+
+## 2026-11-11T00:44Z - cycle 1306
+
+**Changed:** ILO healthy -> degraded -> provider_down (still failing);
+ECB healthy -> gateway_issue -> healthy (already resolved).
+
+**Previous state:** cycle 1303, read from branch
+`claude/sleepy-dijkstra-24nvdz` (the newest state found across branches). At
+cycle 1303 all twelve endpoints were healthy.
+
+**ILO**
+**Cycle saw:** cycle 1303 and 1304 healthy. Cycle 1305 `degraded`, with the
+direct metadata/data/json checks all failing `HTTP 403`, gateway path still
+healthy. Cycle 1306 (current) `provider_down`: gateway metadata `403
+Forbidden` from `sdmx.ilo.org`, gateway data `probe status: error; HTTP 403
+from provider`, and all three direct checks `HTTP 403`.
+**Live recheck:** direct `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` just
+now returned `200`. Direct data
+(`/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`) and the
+same URL with the SDMx-JSON `Accept` header both still returned `403`. So the
+block has partially lifted since cycle 1306 ran (metadata path open again,
+data/json paths still blocked) rather than being fully resolved.
+**Classification:** provider-side (`provider_down`, both gateway and direct
+paths failing on cycle 1306; nothing to fix in our code). This is the same
+recurring Cloudflare/403 pattern already logged for ILO (cycles 32, 1150,
+1162, 1168, 1268, 1270, 1272, 1282, 1292-1293, 1295, 1301), but unlike those
+prior occurrences this one had not cleared as of the latest completed cycle.
+**New or chronic:** chronic pattern, but this specific occurrence is new as
+of cycle 1305 after two preceding healthy cycles. The contract matrix shows
+ten ILO assertions reading `broken` at cycle 1306 (`auth:listing`,
+`constraint:availableconstraint`, `errors:missing_artefact`, and all seven
+`references:*` checks) - these are not independent contract regressions,
+they are the 403 block surfacing through every ILO contract probe.
+**Recommended action:** no code action; watch the next cycle to confirm it
+clears the way every prior occurrence has.
+**Could not determine:** whether the next scheduled cycle (due ~02:01Z) finds
+ILO fully healthy again, since this run's live recheck already saw the
+metadata path recover while data/json had not yet.
+
+**ECB**
+**Cycle saw:** cycle 1303 and 1304 healthy. Cycle 1305 `gateway_issue`
+(`gateway metadata: Error:`, direct path unaffected). Cycle 1306 healthy
+again, no failing checks.
+**Live recheck:** not meaningful at this remove (the gateway-path probe runs
+inside the deployed gateway, not from here); a direct call to
+`https://data-api.ecb.europa.eu/` answered normally just now.
+**Classification:** resolved by the very next cycle. Same self-resolving
+shape as the prior occurrences already logged (cycles 1242, 1282, 1286-1288,
+1293-1295, 1299, 1301).
+**New or chronic:** chronic recurring pattern; this specific occurrence
+(cycle 1305) was new after one preceding healthy cycle and did not persist.
+
+**Other findings:** `/api/contracts` reports one `changes` entry, ABS
+`encoding:structure_xml` Content-Type parameter order flipping from
+`version=2.1; charset=utf-8` to `charset=utf-8; version=2.1`, verdict `ok`.
+This is the same cosmetic, non-incident flip already documented for this
+assertion. STATSNZ `auth:listing` still reads `capability_appeared` (open
+since cycle 60); unchanged, not re-reported.
+
+## 2026-11-10T18:43Z - cycle 1303
+
+**Changed:** ECB healthy -> `gateway_issue` (1301, resolved by 1302); ILO healthy -> `provider_down` (1301, resolved by 1302).
+
+**Previous state:** cycle 1300, read from branch `claude/sleepy-dijkstra-a58tvk` (the newest state found across branches; `main` is still at cycle 1285's PR #355). All twelve endpoints were healthy at 1300.
+
+**ECB**
+**Cycle saw:** 1300 healthy. Cycle 1301 (started 2026-11-10T14:01:22Z) `gateway_issue`: `gateway data: probe status: error; Network or transport error -> provider unreachable`. Cycles 1302 and 1303 (current, started 2026-11-10T18:01:22Z) healthy, no failing checks.
+**Live recheck:** first attempt against `https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` just now timed out after 30s with no response; two immediate retries both returned 200 in under 1.1s. Disagreement between attempts confirms transient provider-side flakiness, not a steady outage, and matches the monitor's own 1303 healthy reading.
+**Network sanity:** ILO and ABS both answered normally in the same window, ruling out a network problem on this routine's side.
+**Classification:** resolved by the next cycle. Same self-resolving shape logged repeatedly before (cycles 1242, 1282, 1286-1288, 1293-1295, 1299); this is simply the next occurrence of that chronic pattern.
+**New or chronic:** chronic, recurring; this occurrence is already closed.
+**Recommended action:** none; continue watching for a future non-clearing occurrence.
+**Could not determine:** the root cause of the underlying ECB data-channel unreachability, as in every prior occurrence.
+
+**ILO**
+**Cycle saw:** 1300 healthy. Cycle 1301 `provider_down`: gateway metadata `403 Forbidden` from `sdmx.ilo.org`, gateway data `HTTP 403 from provider`, direct metadata `HTTP 403`, direct data `HTTP 403`. Cycles 1302-1303 healthy, no failing checks.
+**Live recheck:** direct call to `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returned 200 in 3.2s, consistent with the monitor's own 1303 healthy reading.
+**Classification:** resolved by the second cycle after. Same recurring Cloudflare/403 pattern already logged for ILO (cycles 32, 1150, 1162, 1168, 1268, 1270, 1272, 1282, 1292-1293, 1295), clearing within one to two cycles each time.
+**New or chronic:** chronic, recurring pattern; this occurrence is already closed.
+**Recommended action:** none; this is the established intermittent-403 behavior, not a new fault.
+**Could not determine:** whether the gateway's own logs would show the same Cloudflare challenge page as every prior occurrence, since those logs are not reachable from this environment.
+
+**Contracts:** the `changes` array in `/api/contracts` is empty this run. The only non-`ok` verdict in the full matrix is STATSNZ `auth:listing` `capability_appeared`, unchanged since cycle 60; not re-reported. No `broken` verdicts anywhere.
+
+**Other open items carried forward, unchanged this run:**
+- 154 `claude/` triage branches on origin as of this run (up from 153 at the 1300 run). Well above the 20 the skill flags for pruning; not actioned by this read-only routine.
+- `main` is still only through cycle 1285's PR #355, confirmed again this run. The merge-to-main attempt below is reported separately in the session output; if it fails, findings stay recorded on this branch and the next run's branch-scan will pick them up.
+- Monitor bug noted previously: `/api/history` computes status without contracts, so a contract-only degraded state never shows up in `/api/history`, only in `/api/status`. Not re-confirmed this run since no contract-only state occurred, but still believed true.
+- The ESTAT/ABS empty-exception-body `gateway metadata: Error:` bug (`tools/sdmx_tools.py`) did not recur this run. Still unfixed in code; this routine only commits to `docs/monitor/`.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/` returns 500 (constraints come via `?references=all`); ESTAT has no practical constraint support; ESTAT direct json check is skipped by design (Eurostat returns 406 for SDMx-JSON); IMF direct json check is skipped by design (IMF ignores the JSON Accept header and returns XML); STATSNZ direct json check is skipped by design (Stats NZ ignores the JSON Accept header and returns CSV); BIS/ILO/IMF `references:contentconstraint` reads `ignored` (accepted and silently dropped); the `encoding:structure_xml` Content-Type charset/version parameter order flips cosmetically from time to time across ABS/FBOS/ILO/SBS/OECD, verdict stays `ok` as always.
+
+## 2026-11-10T12:44Z - cycle 1300
+
+**Changed:** ECB healthy -> `gateway_issue` (1299, resolved by 1300); ESTAT healthy -> `gateway_issue` (1299, resolved by 1300).
+
+**Previous state:** cycle 1297, read from branch `claude/sleepy-dijkstra-wn5qtq` (the newest state found across branches; `main` is still at cycle 1285's PR #355). All twelve endpoints were healthy at 1297.
+
+**ECB**
+**Cycle saw:** 1298 healthy, no failing checks. Cycle 1299 (started 2026-11-10T10:01:22Z) `gateway_issue`: `gateway data: probe status: error; Network or transport error - provider unreachable`. Cycle 1300 (current, started 2026-11-10T12:01:22Z) healthy, no failing checks.
+**Live recheck:** direct call to `https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` just now returned 200 in 1.35s, consistent with the monitor's own cycle 1300 healthy reading.
+**Classification:** resolved by the very next cycle. Same self-resolving shape logged repeatedly before (cycles 1242, 1282, 1286-1288, 1293-1295); this is simply the next occurrence of that chronic pattern.
+**New or chronic:** chronic, recurring; this occurrence is already closed.
+**Recommended action:** none; continue watching for a future non-clearing occurrence.
+**Could not determine:** the root cause of the underlying ECB data-channel unreachability, as in every prior occurrence.
+
+**ESTAT**
+**Cycle saw:** 1298 healthy, no failing checks. Cycle 1299 `gateway_issue`: `gateway metadata: Error:` (the empty-exception-body shape). Cycle 1300 healthy, no failing checks.
+**Live recheck:** direct call to `https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest` just now returned 200, but took about 31.6s, consistent with the already-documented "`list_dataflows` slow under load" behavior rather than a new fault; this is not the empty-body failure shape and does not indicate the cycle-1299 issue is still live.
+**Classification:** resolved by the next cycle. The `gateway metadata: Error:` text at cycle 1299 is the same previously-identified gateway bug: a bare exception with an empty `str()` surfacing as `"Error: "` in `tools/sdmx_tools.py` (root-caused against ABS's occurrences at cycles 26, 1140 and 1144, and seen on ESTAT before at cycles 1143 and 1281). This is a code-side (`gateway_issue`) defect, not provider behavior, confirmed again rather than newly discovered.
+**New or chronic:** chronic, recurring; third ESTAT occurrence of this exact empty-body shape (1143, 1281, now 1299), plus three ABS occurrences of the same shape. Not fixed in this run; this routine only commits to `docs/monitor/`.
+**Recommended action:** the underlying code fix (catching the bare exception and giving it a message, or not swallowing it to an empty string) is still outstanding; this run does not change code.
+**Could not determine:** whether the specific exception at cycle 1299 was the same bare `TimeoutError` hypothesized for the ABS occurrences, since the gateway's own logs are not reachable from this environment.
+
+**Contracts:** the only entry in `/api/contracts` `changes` is ABS `encoding:structure_xml`, the same known cosmetic charset/version parameter-order flip, verdict `ok`. STATSNZ `auth:listing` is still `capability_appeared`, unchanged since cycle 60; not re-reported. No `broken` verdicts anywhere in the full matrix.
+
+**Other open items carried forward, unchanged this run:**
+- 153 `claude/` triage branches on origin as of this run (up from 152 at the 1297 run). Well above the 20 the skill flags for pruning; not actioned by this read-only routine.
+- `main` is still only through cycle 1285's PR #355. This run's own merge-to-main attempt is reported separately in the session output; if it fails, findings stay recorded on this branch and the next run's branch-scan will pick them up.
+- Monitor bug noted previously: `/api/history` computes status without contracts, so a contract-only degraded state never shows up in `/api/history`, only in `/api/status`. Not re-confirmed this run since no contract-only state occurred, but still believed true.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/` returns 500 (constraints come via `?references=all`); ESTAT has no practical constraint support; ESTAT direct json check is skipped by design (Eurostat returns 406 for SDMx-JSON); IMF direct json check is skipped by design (IMF ignores the JSON Accept header and returns XML); STATSNZ direct json check is skipped by design (Stats NZ ignores the JSON Accept header and returns CSV); BIS/ILO/IMF `references:contentconstraint` reads `ignored` (accepted and silently dropped); the `encoding:structure_xml` Content-Type charset/version parameter order flips cosmetically from time to time across ABS/FBOS/ILO/SBS/OECD, verdict stays `ok` as always.
+
+## 2026-11-10T06:43Z - cycle 1297
+
+**Changed:** ECB `gateway_issue` (1294-1295) -> healthy (1296-1297, resolved); ILO healthy -> `gateway_issue` (1295, new flap, resolved by 1296) -> healthy (1296-1297).
+
+**Previous state:** cycle 1294, read from branch `claude/sleepy-dijkstra-biuakw` (the newest state found across branches; `main` is still at cycle 1285's PR #355). At cycle 1294 ECB was `gateway_issue` (open item, not yet resolved as of that run) and ILO was healthy.
+
+**ECB**
+**Cycle saw:** 1293 degraded (`direct data: ReadTimeout`), 1294-1295 `gateway_issue` (`gateway data: probe status: error; Network or transport error - provider unreachable`; cycle 1295 also failed `gateway metadata: Error:`), 1296-1297 healthy with no failing checks.
+**Live recheck:** direct metadata (`https://data-api.ecb.europa.eu/service/dataflow/ECB`) returned 200 just now, consistent with the monitor's own 1296-1297 healthy readings.
+**Classification:** resolved. Same self-resolving shape logged at cycles 1242, 1282, 1286-1288 and the 1293-1295 occurrence itself was flagged as an open item last run; it cleared by cycle 1296, one cycle later than the open item's "escalate if it persists past another cycle or two" threshold would have required, so no escalation needed.
+**New or chronic:** chronic, recurring pattern; this occurrence is now closed.
+**Recommended action:** none; continue watching for a future non-clearing occurrence.
+**Could not determine:** the root cause of the underlying ECB data-channel unreachability; the monitor's gateway-path check goes through the gateway rather than hitting ECB directly.
+
+**ILO**
+**Cycle saw:** 1294 was healthy (as recorded in the previous run's state). Cycle 1295 (started 2026-11-10T02:01:22Z) failed gateway metadata and gateway data with `403 Forbidden` from `sdmx.ilo.org` (same Cloudflare-pattern error text as every prior occurrence). Cycle 1296-1297 healthy with no failing checks.
+**Live recheck:** a direct GET against `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now (about 38 minutes after cycle 1297 finished) returned 403, disagreeing with the monitor's own cycle 1297 "healthy" reading. Other providers (ECB, as above) answered normally in the same window, so this is provider-side Cloudflare flakiness, not a network problem on this routine's side.
+**Classification:** resolved per the monitor's cycle history (gateway_issue at 1295, healthy at 1296 and 1297), but the live recheck shows the underlying Cloudflare 403 is still intermittently present right now, consistent with how this pattern has always behaved (it clears and reappears across a short window rather than resolving cleanly once).
+**New or chronic:** chronic, recurring pattern (cycles 32, 1150, 1162, 1168, 1268, 1270, 1272, 1282, 1292-1293). This is a new occurrence of the same pattern, already closed per the monitor's cycle data.
+**Recommended action:** none; this is the established intermittent-403 behavior, not a new fault.
+**Could not determine:** whether the live 403 just now will show up as a failing cycle 1298, since the monitor had not run a new cycle at the time of this recheck.
+
+**Contracts:** the only entry in `/api/contracts` `changes` is ABS `encoding:structure_xml`, a cosmetic charset/version parameter-order flip with verdict `ok`, the same known cosmetic variation noted in prior runs. STATSNZ `auth:listing` is still `capability_appeared`, unchanged from the open item carried since cycle 60; not re-reported. No `broken` verdicts.
+
+## 2026-11-10T00:44Z - cycle 1294
+
+**Changed:** ECB healthy -> degraded (1293) -> `gateway_issue` (1294, still open as of this run); ILO healthy -> `gateway_issue` (1292) -> degraded (1293) -> healthy (1294).
+
+**Previous state:** cycle 1291, read from branch `claude/sleepy-dijkstra-fjf4zv` (the newest state found across branches; `main` was at cycle 1285's PR #355). All twelve endpoints were healthy at 1291.
+
+**ECB**
+**Cycle saw:** 1291-1292 healthy. Cycle 1293 (started 2026-11-09T22:01:22Z) showed `direct data: ReadTimeout`. Cycle 1294 (started 2026-11-10T00:01:22Z, current) shows `gateway data: probe status: error; Network or transport error - provider unreachable`, with the direct path passing that cycle.
+**Live recheck:** first attempt against the exact monitor path (`/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`, `Accept: text/csv`) timed out after 30s with no response (direct metadata on the same host answered 200 in 1.6s). A second attempt seconds later against the same URL returned 200 in 1.45s with a valid CSV body. Direct and json checks disagree between attempts, confirming the provider-side flakiness rather than a steady outage.
+**Network sanity:** OECD, ABS and Stats NZ all answered normally in the same window, ruling out a network problem on this routine's side.
+**Classification:** `gateway_issue` at the current cycle (direct path healthy per the monitor's own cycle snapshot, gateway path failing), following a `degraded` cycle. Not yet resolved as of cycle 1294 - this is one cycle further along than it will typically take to clear.
+**New or chronic:** same self-resolving shape logged before (cycles 1242, 1282, and the 1286-1288 streak that cleared by 1289), each time an intermittent ECB-side slow/unreachable response on the data channel that clears within one to three cycles. This is a new occurrence, not a continuation of the closed 1286-1288 streak.
+**Recommended action:** watch the next cycle; escalate only if it fails to clear within another cycle or two, which would break the established self-resolving pattern.
+**Could not determine:** whether the live timeout and the live success seconds apart came from the same cause as the monitor's own gateway-path failure, since the monitor's "gateway data" check goes through the gateway rather than hitting ECB directly.
+
+**ILO**
+**Cycle saw:** cycle 1292 failed gateway metadata and gateway data with `403 Forbidden` from `sdmx.ilo.org` (direct paths healthy that cycle). Cycle 1293 then failed direct metadata, direct data and direct json, all `HTTP 403`. Cycle 1294 (current) is healthy with no failing checks.
+**Live recheck:** not separately re-verified since the monitor's own cycle 1294 already shows full recovery.
+**Classification:** resolved by the current cycle. Same recurring Cloudflare/403 pattern already logged for ILO (cycle 32, 1150, 1162, 1168, 1268, 1270, 1272, 1282), clearing within one to two cycles each time.
+**New or chronic:** chronic, recurring pattern; this occurrence is already closed.
+
+**Contracts:** the 12 entries in `/api/contracts` `changes` are all ILO assertions reverting from `403` back to their normal values (`200`, `404`, etc.) as a direct consequence of the ILO 403 flap above, all verdict `ok` or the already-known `ignored` for `references:contentconstraint`. No `broken` or new `capability_appeared` verdicts. STATSNZ `auth:listing` is still `capability_appeared`, unchanged from the open item carried since cycle 60.
+
+## 2026-11-09T18:42Z - cycle 1291
+
+**Changed:** ECB `gateway_issue` -> healthy (resolved).
+
+**Previous state:** cycle 1288, read from branch
+`claude/sleepy-dijkstra-uvzx8r` (the newest state found across branches;
+`main` was at cycle 1285's PR #355 before this run). At cycle 1288, ECB was
+the only non-healthy endpoint, in `gateway_issue` for 3 consecutive cycles
+(1286 degraded, 1287 and 1288 gateway_issue), flagged by that run to watch
+cycle 1289 for escalation.
+
+**ECB**
+**Cycle saw (`/api/history`):** healthy at cycle 1289 (started
+2026-11-09T14:01:22Z), and stayed healthy through 1290 and 1291 (started
+2026-11-09T18:01:22Z, the latest cycle), no failing checks in any of the
+three.
+**Live recheck:** `/api/status` at cycle 1291 shows all 5 checks (gateway
+metadata, gateway data, direct metadata, direct data, direct json) `ok: true`
+for ECB, gateway data latency 572ms, direct data latency 794ms (2 attempts).
+**Classification:** resolved, did not escalate. The failure cleared at the
+very next cycle (1289) rather than persisting, matching the self-resolving
+shape of the earlier isolated occurrences at cycles 1242 and 1282 - this run
+just happened to catch it one cycle later than those did.
+**New or chronic:** the 3-cycle run (1286-1288) was the longest single
+ECB `gateway_issue` streak seen so far in this history window, but it is now
+closed; no open item carried forward for it.
+**Could not determine:** the root cause on ECB's or the network path's side
+for why this particular occurrence took one extra cycle to clear compared to
+the cycle-1242 and cycle-1282 occurrences.
+
+**Contracts:** `/api/contracts` shows no entries in `changes`. The only
+non-`ok`/`skipped` verdict across the matrix is STATSNZ `auth:listing` ->
+`capability_appeared`, unchanged open item since cycle 60, not re-reported in
+detail.
+
+**Other endpoints:** all eleven other endpoints (ABS, BIS, ESTAT, FBOS, ILO,
+IMF, OECD, SBS, SPC, STATSNZ, UNICEF) were healthy at cycle 1288 and remain
+healthy at cycle 1291, with no non-healthy cycle for any of them in between
+per `/api/history`.
+
+**Other open items carried forward, unchanged this cycle:**
+- STATSNZ `auth:listing` capability_appeared, first seen cycle 60, still
+  present at cycle 1291.
+- 150 `claude/` triage branches on origin as of this run (up from 149 at the
+  1288 run). Well above the 20 the skill flags for pruning; not actioned by
+  this read-only routine.
+- Monitor bug noted previously: `/api/history` computes status without
+  contracts, so a contract-only degraded state never shows up in
+  `/api/history`, only in `/api/status`. Not re-confirmed this run since no
+  contract-only state occurred, but still believed true.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT/IMF/STATSNZ direct json checks are
+  skipped by design (406/XML/CSV Accept-header behaviour); BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored`; `encoding:structure_xml`
+  Content-Type parameter order flips cosmetically from time to time across
+  ABS/FBOS/ILO/SBS/OECD, verdict stays `ok`.
+
+## 2026-11-09T12:44Z - cycle 1288
+
+**Changed:** ECB healthy -> `gateway_issue` (ongoing); OECD healthy -> `degraded` (already resolved).
+
+**Previous state:** cycle 1285, read from this run's own branch
+`claude/sleepy-dijkstra-uvzx8r` (its own prior commit was the newest state
+found across branches; `main` is now at cycle 1285's PR #355).
+
+**ECB**
+**Cycle saw:** healthy through cycle 1285, then degraded at cycle 1286
+(`gateway data: probe status: error; Network or transport error - provider
+unreachable`, plus `direct json: ReadTimeout`), then `gateway_issue` at 1287
+and 1288 (same gateway-data failure only; direct json check stopped failing).
+Still failing as of cycle 1288, the latest cycle - not yet resolved.
+**Live recheck:** direct data (`EXR/M.USD.EUR.SP00.A`) returned `200` in
+1.3s. Direct json with the SDMx-JSON accept header timed out after 30s with
+no response (`http=000`), reproducing the same shape as cycle 1286's
+`ReadTimeout`, so direct json is still intermittently broken even though it
+dropped out of the monitor's `failing` list at 1287-1288. Could not test the
+gateway-data path directly (it runs inside the gateway's own MCP call, not
+reachable from here); `gateway_up` is `true` with 119ms latency in
+`/api/status`, and other providers (IMF, ABS) answered normally, so this is
+not a network problem on this routine's side.
+**Classification:** `gateway_issue` (direct data path OK, gateway path
+failing) - **ours** per the monitor's own classification, specifically the
+`data` check on the gateway path for ECB.
+**New or chronic:** the exact same failure signature
+(`gateway data: probe status: error; Network or transport error - provider
+unreachable`) has now appeared at cycles 1242, 1282, 1286, 1287 and 1288. The
+first two were isolated and self-resolved within one cycle. This is the
+third occurrence and the first to persist past a single cycle (3 consecutive
+cycles, 6 hours and counting as of this run). The skill's own baseline notes
+ECB as "no longer a known failure" since the SDMx-CSV 406 fix; this is a
+different failure (network/transport to the provider from the gateway's
+side, not an Accept-header mismatch) and is news on both counts: new shape,
+and no longer self-resolving in one cycle.
+**Recommended action:** watch the next cycle; if `gateway_issue` persists
+past cycle 1289 (14:01Z) treat it as a real regression in the gateway's path
+to ECB rather than transient flakiness, since the pattern has now broken its
+own one-cycle-recovery history.
+**Could not determine:** whether the gateway-side "provider unreachable"
+error is ECB rate-limiting or blocking the gateway's egress IP specifically
+(since this routine's own direct calls succeed for data), a transient
+Railway-side network blip, or an actual bug in the gateway's ECB client. The
+intermittent direct-json timeout observed live cannot be attributed with
+confidence either, since it reproduced once here but was absent from the
+monitor's own last two cycles.
+
+**OECD**
+**Cycle saw:** healthy for all 48 cycles in the preceding 96 hours, then
+`degraded` at cycle 1288 only, with `direct json: HTTP 500` on the pinned
+query `data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_HICP/FRA.M......?firstNObservations=1`.
+**Live recheck:** the identical pinned query with the SDMx-JSON 2.0.0 accept
+header returned `200` about 40 minutes later, with a valid payload
+(`dataSets` present).
+**Classification:** `degraded`, direct-path-only, single check. Resolved by
+live recheck; first occurrence in the available history for this endpoint.
+**New or chronic:** new, single-cycle, not seen before in the 96-hour
+window checked.
+**Recommended action:** none; treat as a one-off provider-side 500 unless it
+recurs.
+**Could not determine:** nothing outstanding; the live recheck confirmed
+recovery.
+
 ## 2026-11-09T06:43Z - cycle 1285
 
 **Changed:** ECB `gateway_issue` -> healthy; ILO `gateway_issue` -> healthy.
@@ -554,6 +4674,1657 @@ specific blips, as in all prior occurrences of the same patterns.
 - 149 `claude/` triage branches on origin as of this run (up from 148 at
   cycle 1282). Still well above the 20 the skill flags for pruning; not
   actioned by this read-only routine.
+
+## 2026-11-09T00:46Z - cycle 1282
+
+**Previous state:** cycle 1279, read from branch
+`claude/sleepy-dijkstra-gdkwuq` (the newest state found across branches;
+`main` is still at cycle 1168's PR #320). All twelve endpoints were healthy
+at 1279.
+
+**ECB**
+**Changed:** healthy -> `gateway_issue`.
+**Cycle saw:** gateway metadata ok; gateway data failed with "probe status:
+error; Network or transport error - provider unreachable" after 30387ms
+(hit the call's timeout). Direct metadata, direct data, and direct json all
+`HTTP 200`.
+**Live recheck:** ran four repeated direct requests to
+`https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest` just now:
+one timed out at 30s with no response, the other three returned `200`
+within about a second. ECB itself is intermittently timing out right now, on
+a plain direct GET with no gateway involved. Checked OECD, ABS, and ILO
+direct at the same moment; all answered `200` immediately, so this is not a
+problem with this routine's own network.
+**Classification:** monitor calls this `gateway_issue` (direct path ok,
+gateway path failing), but the live recheck disagrees with "it's our gateway
+code": ECB answered unreliably to a plain direct request with no gateway in
+the loop, in the same few minutes. Most likely explanation is that the
+cycle's direct checks got lucky timing against an intermittently slow/flaky
+ECB (or its `myracloud` front), and gateway's single attempt got unlucky.
+Not ruling out a gateway-side contributor, but the balance of evidence here
+points at ECB-side flakiness rather than a bug in our request path.
+**New or chronic:** new as of cycle 1282; healthy for the 23 preceding
+cycles in the 48h window (back to cycle 1259). ECB has not failed anything
+since the HTTP 406 issue that was fixed (text/csv retry), last seen failing
+at cycle 43.
+**Recommended action:** watch the next cycle or two before treating this as
+a real regression; a single intermittent timeout is consistent with ECB's
+own infrastructure being briefly slow, not a code fault to patch.
+**Could not determine:** whether gateway's own call path contributed beyond
+bad luck on timing, since the gateway host itself is outside this routine's
+network allowlist and could not be probed directly.
+
+**ILO**
+**Changed:** healthy -> `gateway_issue`.
+**Cycle saw:** gateway metadata `HTTP 403 Forbidden` on
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`; gateway data failed
+with "probe status: error; HTTP 403 from provider." Direct metadata, direct
+data, and direct json all `HTTP 200`.
+**Live recheck:** two direct requests just now to
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+and the pinned data path both returned `200` immediately, no 403. Could not
+replicate the gateway-path call itself: the gateway's own host
+(`sdmx-mcp-gateway-production.up.railway.app`) is not in this routine's
+network allowlist (only the monitor and the SDMx providers are), so only the
+provider side could be rechecked directly.
+**Classification:** `gateway_issue` per the monitor (direct path ok, gateway
+path 403). This is the same recurring 403-on-gateway-only pattern already
+logged in open items (cycle 32, 1150, 1162, 1168, 1268, 1270, 1272): ILO (or
+a Cloudflare front in front of it) appears to selectively block the
+gateway's own outbound IP/traffic shape while answering identical requests
+from elsewhere normally. Not a bug in our request logic, since the same
+path and headers succeed when sent directly.
+**New or chronic:** chronic/flapping. Open items noted this had not
+recurred since cycle 1272 and stayed healthy through 1273-1279; this is its
+first recurrence in that window.
+**Recommended action:** none beyond continuing to watch; this has
+self-resolved every previous time within one to two cycles.
+**Could not determine:** whether this cycle's 403 has already cleared,
+since the next cycle (1284, ~02:01Z) had not run yet when this report was
+written.
+
+**Everything else:** no other endpoint changed status; no contract became
+`broken` or `capability_appeared` beyond the already-open STATSNZ
+`auth:listing` item; `/api/contracts` reported an empty `changes` array for
+this cycle. `stale` is `false`, `gateway_up` is `true`, `drift` is empty.
+
+## 2026-11-08T06:43Z - cycle 1273
+
+**Changed:** ILO `provider_down` -> healthy (resolved), then flapped again at
+cycle 1272 (`gateway_issue`) before clearing. UNICEF `degraded` -> healthy
+(resolved, no recurrence).
+
+**Previous state:** cycle 1270, read from branch
+`claude/sleepy-dijkstra-0yh43s` (the newest state found across branches;
+`main` is still at cycle 1168's PR #320).
+
+**ILO**
+**Cycle saw:** resolved by cycle 1271 (healthy). Flapped again at cycle 1272
+(started 2026-11-08T04:01:22Z): `gateway_issue` - `HTTP 403 Forbidden` on
+gateway metadata and gateway data only; direct metadata, direct data, and
+direct json all passed. This is a narrower shape than the cycle 1270 event
+(which hit all five checks on both paths) and differs from cycle 1268's
+`gateway_issue` (which was a `503`, not a `403`). Cleared again by cycle 1273
+(healthy).
+**Live recheck:** three repeated direct calls to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now: `403`, `403`,
+then `200`. Other providers (ECB, OECD, UNICEF) all answered `200`
+immediately in the same window, so this is not a network problem on our end.
+**Classification:** the cycle 1272 event reads `gateway_issue` per the
+monitor's own vocabulary, which nominally means "ours" (gateway path failed,
+direct path didn't). Given the live recheck shows the same 403 landing on
+direct calls too, moments apart, this looks like per-request Cloudflare
+flakiness that happened to land on the gateway's probe that cycle rather than
+a deterministic bug in gateway request-building; no code site to point at.
+**New or chronic:** same long-running ILO 403/Cloudflare pattern (cycle 32,
+1150, 1162, 1168, 1268, 1270, now 1272), continuing to flap and self-resolve.
+The live recheck confirms it is still intermittently flaky right now even
+though the current monitor cycle (1273) reads healthy - noted because the
+cycle snapshot and the live recheck disagree.
+**Recommended action:** no action; keep watching. This is the same pattern
+already flagged across several runs and has always self-resolved so far.
+**Could not determine:** the root cause on ILO/Cloudflare's side, as in every
+prior occurrence.
+
+**UNICEF**
+**Cycle saw:** resolved by cycle 1271 and has stayed healthy through 1272 and
+1273 - three consecutive healthy cycles since the cycle 1270 `HTTP 429`.
+**Live recheck:** not re-checked separately; the data probe used for the ILO
+network-sanity check was UNICEF's own metadata endpoint, which answered `200`
+immediately.
+**Classification:** resolved. No recurrence of the 429 seen at cycle 1270.
+**Could not determine:** nothing outstanding; closing this open item.
+
+**Contracts:** `encoding:structure_xml` for ILO flipped Content-Type
+parameter order again (`version=2.1; charset=utf-8` -> `charset=utf-8;
+version=2.1`); verdict stayed `ok`. Same cosmetic flip already catalogued for
+ABS/ILO/OECD, not an incident. STATSNZ `auth:listing` still reads
+`capability_appeared` (first seen cycle 60); unchanged, not re-reported. No
+contract assertion flipped to `broken`.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ
+all healthy throughout cycles 1270-1273, no change.
+
+**Open items carried forward:**
+- 145 `claude/` triage branches on origin as of this run (up from 144 at
+  cycle 1270). Still well above the 20 the skill flags for pruning; not
+  actioned by this read-only routine.
+- `main` is still only through cycle 1168's PR #320. This run's own
+  merge-to-main attempt is reported separately in the session output.
+
+## 2026-11-08T00:45Z - cycle 1270
+
+**Changed:** ILO healthy -> `provider_down`; UNICEF healthy -> `degraded`.
+
+**Previous state:** cycle 1267, read from branch
+`claude/sleepy-dijkstra-1yk5f1` (the newest state found across branches;
+`main` is still at cycle 1168's PR #320). All twelve endpoints were healthy at
+1267.
+
+**ILO**
+**Cycle saw:** cycle 1270 (started 2026-11-08T00:01:22Z): `HTTP 403 Forbidden`
+on all five checks - gateway metadata, gateway data, direct metadata, direct
+data, direct json. Every contract assertion for ILO flipped to `broken` in
+`/api/contracts` `changes` (`auth:listing`, `constraint:availableconstraint`,
+`errors:missing_artefact`, `references:all/children/contentconstraint/
+descendants/none/parents/parentsandsiblings`) - this is one failure (metadata
+blocked) cascading through every contract check, not twelve separate findings.
+There was also an intermediate flap in between runs: cycle 1268 showed
+`gateway_issue` (`HTTP 503 Service Unavailable` on gateway metadata only),
+which recovered by cycle 1269 (healthy) before cycle 1270's 403s. Reporting it
+here since it's flapping right before the harder failure.
+**Live recheck:** direct metadata to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now: 4 of 5 repeated
+GETs returned `200` with a valid structure XML body, 1 returned `403`
+(Cloudflare-fronted, `cf-ray` present on both outcomes). Same URL hit with
+`-I` (HEAD) returned `405` (method not allowed for HEAD, expected and
+unrelated). Other providers (OECD, UNICEF) answered `200` immediately in the
+same window, so this is not a network problem on our end.
+**Classification:** `provider_down` per the monitor (metadata failing on both
+gateway and direct paths) - provider-side, nothing to fix in our code.
+**New or chronic:** new as of cycle 1270. This matches ILO's long-running
+403/Cloudflare flakiness already logged for this endpoint (cycle 32, cycle
+1150, cycle 1162, cycle 1168), each time self-resolving; this occurrence is
+wider (hit metadata, data, and json on both paths simultaneously, with a 503
+flap the cycle before) but the live recheck already shows it mostly cleared.
+**Recommended action:** no action; watch the next scheduled cycle to confirm
+it clears and stays clear.
+**Could not determine:** the root cause on ILO/Cloudflare's side of the
+403s, as in every prior occurrence.
+
+**UNICEF**
+**Cycle saw:** cycle 1270 (started 2026-11-08T00:01:22Z): `HTTP 429` (rate
+limited) on gateway data, direct data, and direct json. Metadata on both
+paths stayed healthy. No UNICEF contract assertions flipped in
+`/api/contracts` `changes`.
+**Live recheck:** the same data probe
+(`/data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1`)
+returned `200` with a valid observation on 3 of 3 repeated calls just now.
+**Classification:** `degraded` per the monitor (data/json failing, metadata
+fine on both paths) - provider-side rate limiting, nothing to fix in our
+code.
+**New or chronic:** new as of cycle 1270. UNICEF has flapped before (`HTTP
+503` at cycle 2, recovered) but a `429` is a new variant for this endpoint,
+not previously catalogued; already cleared on live recheck.
+**Recommended action:** no action; watch the next scheduled cycle to confirm
+it clears and stays clear.
+**Could not determine:** whether the 429 came from UNICEF's own rate limit or
+an intermediary in front of it.
+
+## 2026-11-06T12:43Z - cycle 1252
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy, already resolved.
+
+**Previous state:** cycle 1249, read from branch
+`claude/sleepy-dijkstra-vt7xeo` (the newest state found across branches;
+`main` is still at cycle 1168's PR #320). All twelve endpoints were healthy
+at 1249.
+
+**ESTAT**
+**Cycle saw:** the flap happened between runs, at cycle 1251 (started
+2026-11-06T10:01:22Z): `gateway_issue`, failing check `gateway metadata:
+Error:` with an empty error body. Cycle 1250 and cycle 1252 (the current
+cycle) both show ESTAT healthy with no failing checks.
+**Live recheck:** `/api/status` at this run (cycle 1252) already shows ESTAT
+healthy, all checks passing - consistent with the monitor's own cycle 1252
+result, so no separate live call was needed to confirm recovery.
+**Classification:** `gateway_issue` per the monitor (gateway metadata
+failed, direct paths presumably unaffected) - this is ours, not the
+provider's, to the extent the empty error message lets us tell. Checked
+other providers at cycle 1251 in the history series: all eleven others
+stayed healthy that cycle, so this was not a network problem on the
+monitor's side.
+**New or chronic:** single-cycle flap, new as of 1251, already resolved by
+1252. ESTAT has flapped before (`list_dataflows` timing out at 60s under
+load, cycles 54 and 55), but that was a `degraded` timeout, not this
+`gateway_issue` empty-error shape.
+**Recommended action:** none needed now since it already cleared. The empty
+error message is itself worth fixing in `monitor/derive.py` or wherever the
+gateway metadata check captures its error, so a future occurrence (on ESTAT
+or any other endpoint) carries an actual message instead of `Error:` with
+nothing after it. This is the same empty-body pattern previously logged for
+ABS's `gateway metadata: Error:` at cycle 26; this is the second known
+occurrence, now on a different endpoint, which is why it is being reported
+this time per the skill's own guidance ("if this recurs, the empty message
+is itself the bug to report").
+**Could not determine:** what the underlying gateway-side error actually
+was, since the captured message is empty; whether this is the same root
+cause as the ABS cycle 26 occurrence or coincidental.
+
+## 2026-11-06T00:44Z - cycle 1246
+
+**Changed:** ILO `provider_down` -> healthy (already resolved by the time this run started).
+
+**Previous state:** cycle 1243, read from branch `claude/sleepy-dijkstra-5nk38m`
+(the newest state found across branches; `main` is still at cycle 1168's PR).
+All twelve endpoints were healthy at 1243 except ILO.
+
+**ILO**
+**Cycle saw (1243):** gateway metadata `503 Service Unavailable`; gateway data
+probe `HTTP 403 from provider`; direct metadata `HTTP 403`. Direct data and
+direct json both ok.
+**History since:** cycle 1244 already shows ILO healthy, and it has stayed
+healthy through cycles 1244, 1245, and the current cycle 1246 (three
+consecutive cycles).
+**Live recheck:** direct call to `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+just now returned `200` in 2.6s.
+**Classification:** `provider_down` per the monitor (metadata failed on both
+the gateway and direct paths) - provider-side, nothing to fix in our code.
+**New or chronic:** chronic. This is the same recurring ILO Cloudflare-403
+pattern already logged repeatedly (cycles 32, 1150, 1162, 1168, 1222, 1232,
+1234, and now 1243), and it self-resolved again by the very next cycle, as it
+always has.
+**Recommended action:** none. Pattern continues to self-resolve within one
+cycle every time; no code change indicated.
+**Could not determine:** nothing outstanding for this finding; the recovery is
+confirmed live and by three consecutive healthy cycles.
+
+**Contracts:** no entries in `/api/contracts`'s `changes` array this run. The
+matrix still shows STATSNZ `auth:listing` as `capability_appeared`, unchanged
+from previous runs (open since cycle 60); not re-reported as new.
+
+**All other endpoints** (ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC,
+STATSNZ, UNICEF): healthy at cycle 1243 and still healthy at cycle 1246, no
+change.
+
+## 2026-11-05T18:45Z - cycle 1243
+
+**Changed:** ECB flapped `degraded` -> healthy -> `gateway_issue` -> healthy
+(already resolved). ILO healthy -> `provider_down` (new occurrence).
+
+**Previous state:** cycle 1240, read from branch
+`claude/sleepy-dijkstra-fz16mw` (the newest state found across branches;
+`main` is still at cycle 1168's PR). All twelve endpoints were healthy at
+1240 except ECB, which was `degraded`.
+
+**ECB**
+**Cycle saw (scanned 1241-1243 from `/api/history`):** cycle 1241 healthy;
+cycle 1242 (started 2026-11-05T16:01:22Z) `gateway_issue`, failing list
+`["gateway data: probe status: error; Network or transport error —
+provider unreachable"]` with direct data *not* in the failing list, i.e.
+direct succeeded while gateway failed; cycle 1243 (current) healthy on all
+five checks, latencies 0.6-1.4s.
+**Live recheck:** a plain `text/csv` direct call to
+`/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1` (ECB's exact configured
+data path) returned `200` in 0.54s just now, consistent with the current
+healthy cycle.
+**Classification:** `gateway_issue` at cycle 1242 is the monitor's own
+label and per the skill's table means "ours." This is exactly the pattern
+the previous run's open item asked to watch for (a cycle where gateway
+data fails while a simultaneous direct call to the same series succeeds),
+and it has now happened. Root cause identified in code, not just inferred:
+`tools/probing_tools.py`'s `_probe_via_csv` (line ~396) calls
+`SDMXProgressiveClient.fetch_data_probe()` with no `accept` argument, so
+every provider's gateway-side data probe uses the hardcoded default
+`application/vnd.sdmx.data+csv;version=1.0.0` — it never consults
+`config.py:get_data_accept()`, which is the function that knows ECB needs
+`text/csv` directly (`config.py` `ECB.data_formats`). `fetch_data_probe()`
+(`sdmx_progressive_client.py` line ~301) reacts to ECB's 406 on that
+default by retrying once as `text/csv`, so every gateway-side probe of ECB
+makes two sequential HTTP round trips to ECB. The monitor's own direct
+check is configured with `data_accept="text/csv"`
+(`monitor/endpoints_config.py` line ~112) and makes only one. Two round
+trips double ECB's exposure window to ordinary transient provider latency
+relative to one, which plausibly explains why the gateway-only path trips
+into failure while the direct path does not, without needing ECB itself to
+be unhealthy. This is a real asymmetry in our own code, not a logic bug
+that returns wrong data — the real user-facing data-fetch tool
+(`tools/sdmx_tools.py`) does call `get_data_accept()` and already avoids
+this for normal data fetches; only the lightweight probe path skips it.
+**New or chronic:** the `gateway_issue` flap itself is new as of cycle
+1242 and resolved by 1243. The underlying asymmetry (probe path skipping
+`get_data_accept`) is presumably long-standing code, not a new change;
+nothing in git history for this run suggests a recent regression.
+**Recommended action:** no action taken (read-only routine). Worth
+someone having `_probe_via_csv` pass the endpoint's resolved accept header
+(via `get_data_accept`) instead of the hardcoded default, so the
+gateway-side probe stops paying for an extra round trip it does not need
+for ECB. Low urgency: this cycle resolved on its own and the data-fetch
+tool itself is unaffected.
+**Could not determine:** whether cycle 1242's gateway failure would have
+reproduced on a second simultaneous attempt, since the live recheck ran
+hours later against an already-healthy cycle.
+
+**ILO**
+**Cycle saw:** cycle 1243 (started 2026-11-05T18:01:22+00:00)
+`provider_down`: gateway metadata `HTTP 503` from
+`sdmx.ilo.org/rest/dataflow/ILO/all/latest`; gateway data `HTTP 403 from
+provider`; direct metadata `HTTP 403` (837ms); direct data and direct json
+both `HTTP 200` and ok. Cycles 1238-1242 were all healthy for ILO.
+**Live recheck:** a direct call to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returned
+`200` in 2.4s, no 403. Already clear.
+**Classification:** `provider_down` per the monitor (metadata failing on
+both gateway and direct paths) - provider-side, nothing to fix in our
+code. This is the same recurring ILO Cloudflare-403 pattern already
+logged repeatedly (cycles 32, 1150, 1162, 1168, 1222, 1232, 1234); this is
+the latest occurrence, metadata-led this time with data/json unaffected
+on the direct path.
+**Contract side effect:** `encoding:structure_xml` was flagged in
+`/api/contracts` `changes` for a Content-Type parameter-order flip
+(`charset=utf-8; version=2.1` -> `version=2.1; charset=utf-8`); verdict
+stayed `ok`. Same cosmetic flip already seen repeatedly on ABS/ILO/OECD,
+not an incident.
+**New or chronic:** new occurrence as of cycle 1243, already clear on live
+recheck. Chronic pattern, self-resolving every time so far.
+**Recommended action:** no action; same as every prior occurrence of this
+pattern.
+**Could not determine:** the root cause on ILO's/Cloudflare's side of the
+403, as in every prior occurrence.
+
+**Other endpoints:** ABS, BIS, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1243, no change from 1240.
+
+**Open items carried forward, unchanged this run:**
+- STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) is
+  still present at cycle 1243. Still open, not re-reported since no new
+  change.
+- 135 `claude/` triage branches on origin as of this run. Still well above
+  the 20 the skill flags for pruning; not actioned by this read-only
+  routine.
+- `main` is still only through cycle 1168's PR. This run's own
+  merge-to-main attempt is reported separately in the session output; if
+  it also fails, this run's findings stay recorded on this branch and the
+  next run's branch-scan will pick them up.
+- Monitor bug noted previously: `/api/history` computes status without
+  contracts, so a contract-only degraded state never shows up there, only
+  in `/api/status`. Not re-confirmed this run since no contract-only state
+  occurred, but still believed true.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT direct json check is skipped by
+  design (Eurostat returns 406 for SDMx-JSON); BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` Content-Type
+  charset/version parameter order flips cosmetically from time to time,
+  verdict always stays `ok`.
+
+## 2026-11-05T12:45Z - cycle 1240
+
+**Previous state:** cycle 1237, read from branch
+`claude/sleepy-dijkstra-5nl33t` (the newest state found across branches).
+That run left an open item: ECB had moved `healthy -> gateway_issue` at
+cycle 1236, still present at 1237, with gateway data failing
+("provider unreachable") while direct data and json were fine. The
+hypothesis was a gateway-side bug: the `text/csv` Accept retry never firing
+after a hang on the standard SDMx-CSV Accept header.
+
+**Changed:** ECB `gateway_issue -> degraded` (now failing on both the
+gateway and the direct path).
+
+**ECB**
+**Cycle saw (1240):** gateway data failing with "probe status: error;
+Network or transport error - provider unreachable" (30.6s, 2 attempts);
+direct data now also failing, `ReadTimeout` (30.5s, 2 attempts). Gateway
+metadata, direct metadata and direct json all ok.
+**History since cycle 1237:** not stable. Cycle 1238 was `degraded`
+("gateway metadata: Error:" + "direct json: ReadTimeout") and recovered by
+1239 (`healthy`), then failed again at 1240 with yet another combination
+(gateway data + direct data). Three different check combinations have
+failed across four cycles, each recovering before the next failed
+differently.
+**Live recheck:** repeated the direct data call just now
+(`GET /data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`, `Accept: text/csv`,
+exactly what `config.py` already sends for ECB): took 31.4s and came back
+`HTTP 504` with ECB's own error page, not a client-side timeout. The same
+series via `Accept: application/vnd.sdmx.data+json;version=1.0.0-wd`
+answered `200` in 0.8s with real data.
+**Correction to the previous run's hypothesis:** the prior theory (our
+gateway hangs on the SDMx-CSV Accept header and never reaches its
+`text/csv` retry, while `text/csv` direct stays fast) does not hold up
+anymore - this recheck shows plain `text/csv` direct also 504ing. The
+pattern looks like an intermittent problem on ECB's own infrastructure
+specific to the `EXR` data query under `text/csv`, independent of which
+Accept header is sent, not a bug in our retry logic.
+**Rule out network on our end:** OECD, IMF and ABS metadata endpoints all
+answered in under 1s during the same check, so this is not a connectivity
+problem in the environment running this routine.
+**Classification:** provider-side. `degraded` per the monitor's own
+derivation (mixed: data fails on both paths, metadata and json are fine on
+both), and the live recheck confirms the failure originates at ECB
+(`HTTP 504`, ECB's branded error page), not in our gateway code.
+**Recommended action:** keep watching; do not action a gateway code change
+based on the previous run's Accept-header theory, since this recheck
+contradicts it. If a future cycle shows the gateway specifically failing
+while a simultaneous direct `text/csv` call to the same series succeeds,
+that would support a real gateway-side retry bug and should be reported
+again with that evidence.
+**Could not determine:** why ECB's `EXR` data query intermittently 504s,
+or whether it is tied to load, a maintenance window, or a backend issue
+on their side.
+
+**ESTAT (minor, already resolved)**
+**Changed:** `healthy -> gateway_issue -> healthy` within the window.
+**Cycle saw:** cycle 1239 failed with "gateway metadata: Error:"; cycle
+1238 and cycle 1240 were both healthy. Recording per the skill's rule to
+report flaps that already recovered between runs, since they can precede
+a harder failure.
+**Classification:** gateway-side per the monitor's own label
+(`gateway_issue`), but self-resolved within one cycle and not re-verified
+live since it had already cleared by the time this run read `/api/status`.
+**Could not determine:** the specific gateway error text was truncated to
+"Error:" by the monitor itself; the underlying cause was not captured and
+cannot be recovered now that the cycle has passed.
+
+**No contract changes** in this window (`/api/contracts` `changes` is
+empty). `STATSNZ auth:listing` stays `capability_appeared`, unchanged from
+the open item already tracked; not re-reported as new.
+
+## 2026-11-05T06:45Z - cycle 1237
+
+**Previous state:** cycle 1234, read from branch
+`claude/sleepy-dijkstra-ipur6r` (the newest state found across branches). All
+twelve endpoints were healthy except ILO (`provider_down`) at cycle 1234.
+
+**Changed:** ECB healthy -> `gateway_issue` (new)
+
+**Cycle saw:** new as of cycle 1236 (04:01Z) and still present at 1237
+(06:01Z), so two consecutive cycles (4 hours). Gateway data check fails with
+"probe status: error; Network or transport error - provider unreachable"
+after 2 attempts, latency ~30.4s (the full probe timeout). Gateway metadata,
+direct metadata, direct data and direct json all pass with real data
+(sample 1.1267 for 2026-11-04).
+**Live recheck:** reproduced directly against ECB, bypassing the gateway.
+`Accept: application/vnd.sdmx.data+csv;version=1.0.0` against
+`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`
+hangs with no response at all (curl times out at 35s, HTTP 000 - no 406, no
+anything). The same URL with `Accept: text/csv` answers in ~1s with HTTP 200
+and real CSV data.
+**Classification:** `gateway_issue` - ours. `sdmx_progressive_client.py`'s
+`fetch_data_probe` (sdmx_progressive_client.py:301-335) requests the standard
+SDMx-CSV Accept header first and only retries as `text/csv` on an observed
+`406`. That logic was built on ECB answering the SDMx-CSV Accept header with
+a fast 406 (true as of 2026-07-27, see config.py:93-98 and the note on ECB
+being "no longer a known failure" since cycle 43). ECB now appears to hang
+on that Accept header instead of rejecting it quickly, so the probe never
+gets the 406 that triggers the fallback and burns the full timeout, which
+`probing_tools.py:401` then reports as "provider unreachable" - the wrong
+diagnosis for what is actually a hung request on an Accept header ECB no
+longer answers promptly.
+**Network ruled out:** other endpoints (ABS, ILO, IMF, etc.) all answered
+normally this cycle and in the live recheck, and ECB itself answers
+instantly to `text/csv`, so this is specific to ECB plus that one Accept
+header, not a network problem on our side.
+**History:** new regression; ECB was healthy through cycle 1235. A similar
+but distinct one-cycle blip happened at cycle 1231 (`degraded`, same
+"provider unreachable" message on gateway data, plus a separate direct json
+`ReadTimeout`) and self-resolved by 1232. This is the second occurrence of
+the same gateway-data symptom in the last 48h, and the first time it has
+persisted past one cycle.
+**Recommended action:** either make `fetch_data_probe` always try `text/csv`
+directly for endpoints with a `data_formats` CSV override (ECB already has
+one, config.py:99) instead of attempting the standard SDMx-CSV type at all,
+or give the first attempt a much shorter timeout than the fallback so a hang
+degrades fast into the retry instead of consuming the whole budget.
+**Could not determine:** whether ECB's hang-instead-of-406 behavior is a
+permanent provider change or a transient condition on their side; only two
+cycles of data exist so far.
+
+**Changed:** ILO `provider_down` -> healthy (recovered)
+
+**Cycle saw:** healthy at 1235, 1236 and 1237; no failing checks.
+**Live recheck:** not needed; three consecutive healthy cycles since the
+failure.
+**Classification:** provider-side 403, same recurring pattern as before.
+**History:** this is the same chronic Cloudflare-403 flapping already on
+file (episodes at cycles 1222, 1232, 1234, each resolving within 1-2
+cycles). This is the fourth episode in the current window and it resolved
+the same way. No new behavior.
+**Recommended action:** none; continue watching, already tracked.
+**Could not determine:** nothing outstanding for ILO this run.
+
+**Other checks this run:** `/healthz` 200, `stale: false`, `gateway_up:
+true`, no entries in `/api/contracts` `changes`. The only non-`ok` contract
+verdict anywhere is STATSNZ `auth:listing` -> `capability_appeared`, already
+open since cycle 60 and unchanged this run. 133 `claude/` triage branches
+exist on origin, still above the 20 the skill flags for pruning; not
+actioned by this read-only routine.
+
+## 2026-11-05T00:46Z - cycle 1234
+
+**Changed:** ILO healthy -> `provider_down` (Cloudflare 403 on every path).
+
+**Previous state:** cycle 1231, read from branch `claude/sleepy-dijkstra-7p73z0`
+(the newest state found across branches). ILO was healthy at 1231.
+
+**ILO**
+**Cycle saw:** `/api/history` shows ILO healthy at 1231, flapped to
+`gateway_issue` at 1232 (gateway metadata 403, gateway data 403; direct
+checks still passing) and recovered to healthy at 1233. At 1234 (started
+2026-11-05T00:01:22Z) every check failed: gateway metadata (403, Cloudflare,
+2 attempts), gateway data (403, 2 attempts), direct metadata (HTTP 403),
+direct data (HTTP 403), direct json (HTTP 403).
+**Live recheck:** `curl` against `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+about 40 minutes after the cycle still returns `HTTP/2 403`, served by
+Cloudflare (`server: cloudflare`, `cf-ray` present), body is ILO's own
+"403 - Forbidden: Access is denied." HTML page. Agrees with the cycle: not
+transient. A simultaneous check against ECB succeeded (`200`), so this is
+not the environment's network being blocked generally.
+**Classification:** `provider_down` per the monitor's own derivation
+(metadata failing on both the gateway and the direct path). Theirs, not
+ours; nothing to fix in gateway code.
+**New or chronic:** chronic. This is the third ILO 403 episode inside the
+current 48-hour window alone (cycle 1222: `provider_down`, recovered by
+1223; cycle 1232: `gateway_issue`, recovered by 1233; now 1234:
+`provider_down` again), consistent with the Cloudflare-fronted 403
+recurrence this project has already filed alerts for (see cycles 1138 and
+1168 in git history). Each episode so far has resolved within one or two
+2-hour cycles.
+**Recommended action:** none beyond watching the next cycle for recovery;
+no gateway code change is implicated. If this stretches past 2-3 cycles
+without recovering, that would be new and worth a closer look (ILO has not
+previously stayed down this long in this window).
+**Could not determine:** why Cloudflare intermittently blocks these
+specific requests, or whether it correlates with anything on our side (rate,
+user agent, IP reputation) versus being purely ILO/Cloudflare-side.
+
+**ABS (resolved between runs):** `healthy` -> `gateway_issue` at cycle 1233
+(`gateway metadata: Error:`, empty error body - the same empty-message shape
+flagged before, see cycle 1144) -> back to `healthy` at cycle 1234, per the
+monitor's own next cycle. Direct checks were unaffected throughout, so this
+read as `gateway_issue`, i.e. ours, while it lasted. Reporting this once as
+already resolved; the recurrence of the empty-body shape is itself worth
+keeping an eye on if it starts happening every run instead of intermittently.
+
+**ECB (resolved, closes out cycle 1231's open item):** the `degraded` episode
+recorded at cycle 1231 in the previous entry recovered at cycle 1232 and has
+stayed `healthy` through 1233 and 1234. No live recheck needed; the monitor's
+own subsequent cycles confirm recovery. Closing that open item.
+
+**Other endpoints:** BIS, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ, UNICEF
+all read healthy at cycle 1234, no change from 1231.
+
+**Contracts:** `changes` in `/api/contracts` lists twelve ILO assertions
+flipping to `403`, all consistent with the `provider_down` episode above
+(`auth:listing`, `constraint:availableconstraint`, `errors:missing_artefact`,
+`references:all/children/contentconstraint/descendants/none/parents/parentsandsiblings`
+went `broken`; `dialect:sdmx3` stayed `ok` since 400 and 403 are both
+"not success"; `encoding:structure_xml` was `skipped` since the probe itself
+403'd). No contract changes on any other endpoint. STATSNZ `auth:listing`
+remains `capability_appeared` (open since cycle 60, not new, not
+re-reported in detail). BIS/IMF `references:contentconstraint` remain
+`ignored` (known architectural fact).
+
+**Monitor health:** `/healthz` answered 200, `gateway_up: true`,
+`stale: false`, no drift. No severe conditions.
+
+**Other open items:** 132 `claude/` triage branches on `origin`, still well
+above the 20 the skill flags for pruning; not actioned by this read-only
+routine. The `/api/history`-vs-`/api/contracts` monitor quirk noted in
+earlier entries (contract-only degraded states not showing in
+`/api/history`) was not re-confirmed this run since no contract-only state
+occurred, but is still believed true.
+
+## 2026-11-04T18:44Z - cycle 1231
+
+**Changed:** ECB healthy -> `degraded`.
+
+**Previous state:** cycle 1228, read from branch `claude/sleepy-dijkstra-yar3ak`
+(the newest state found across branches). All twelve endpoints were healthy
+at 1228.
+
+**ECB**
+**Cycle saw:** `/api/history` shows ECB healthy through cycle 1230 (started
+2026-11-04T16:01:22Z). At cycle 1231 (started 2026-11-04T18:01:22Z, the
+current cycle) the failing checks are: `gateway metadata: Error:` (empty
+error body, 2 attempts, 31767ms), `gateway data: probe status: error;
+Network or transport error - provider unreachable` (2 attempts, 30379ms),
+and `direct json: ReadTimeout:` (2 attempts, 30481ms). Direct metadata (200,
+848ms in my recheck) and direct data (200, csv, sample 1.1267 for
+2026-11-04) both passed within the cycle itself.
+**Live recheck:** direct metadata, direct data (csv), and direct json
+(`application/vnd.sdmx.data+json;version=1.0.0-wd`) all returned `200`
+within 1 second, about an hour after the cycle ran. Disagrees with the
+cycle's gateway-metadata, gateway-data, and direct-json failures, pointing
+to something transient rather than a lasting outage.
+**Classification:** `degraded` per the monitor's own derivation. Mixed
+signature: for metadata and data, direct succeeded while gateway failed,
+which on its own would read as `gateway_issue` (ours); but direct json also
+failed in the same cycle, which a gateway-side bug alone would not explain,
+since ECB's direct json check does not go through the gateway. The more
+likely explanation is a transient slow or unresponsive window at ECB during
+the 2026-11-04T18:01-18:05Z cycle, that affected the gateway's probe and the
+direct json check similarly but had cleared by the time the direct
+metadata/data checks ran moments later and by the time of this live recheck.
+**New or chronic:** ECB was explicitly not a known failure as of the
+previous baseline (fixed since cycle 43, after the gateway learned to retry
+`text/csv` on a 406). It has flapped twice more recently in this same
+48-hour window before today: cycle 1216 (direct data: HTTP 500, recovered at
+1217) and cycle 1218 (gateway data: HTTP 504 from provider; direct metadata,
+data, and json: HTTP 504/500, recovered at 1219). This is a third episode in
+the last two days, each with a different failure shape (plain 500/504 vs.
+today's timeouts and an empty gateway-metadata error), after ECB had been
+stable for months before that. The recurrence itself, not any single cycle,
+is the news here.
+**Recommended action:** watch the next few cycles. If ECB keeps flapping at
+this cadence, it is worth checking whether the gateway's timeout/retry
+budget for ECB specifically needs adjusting, since two of today's three
+failing checks are the gateway's own probes timing out at 30s while the
+direct checks for the same kinds succeeded quickly outside that window.
+**Could not determine:** whether the empty `gateway metadata: Error:` body
+has a specific cause, or whether this is the same underlying slowness as the
+`direct json: ReadTimeout` and the two prior flaps in this window, or an
+unrelated coincidence.
+
+**Other endpoints:** ABS, BIS, ESTAT, FBOS, ILO, IMF, OECD, SBS, SPC,
+STATSNZ, UNICEF all read healthy at cycle 1231, no change from 1228.
+
+**Contracts:** no entries in `/api/contracts` `changes` this run. STATSNZ
+`auth:listing` remains `capability_appeared` (open since cycle 60, not new).
+BIS/ILO/IMF `references:contentconstraint` remain `ignored` (known
+architectural fact). No `broken` verdicts.
+
+**Other open items:** 132 `claude/` triage branches on `origin` as of this
+run (fetching all of them to find the previous state pulled in roughly 130
+new remote branches at once), still well above the 20 the skill flags for
+pruning; not actioned by this read-only routine. `main` freshness not
+reconfirmed this run; see this run's merge-to-main attempt in the session
+output.
+
+## 2026-11-04T12:43Z - cycle 1228
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy (flapped between runs, already resolved).
+
+**Previous state:** cycle 1225, read from branch `claude/sleepy-dijkstra-tikv2m`
+(the newest state found across branches). All twelve endpoints were healthy
+at 1225.
+
+**ESTAT**
+**Cycle saw:** `/api/history` shows ESTAT healthy at cycles 1225 and 1226,
+`gateway_issue` at cycle 1227 (started 2026-11-04T10:01:22Z) with the single
+failing check `gateway metadata: Error:` (empty error body), then healthy
+again at cycle 1228 (started 2026-11-04T12:01:22Z, the current cycle).
+**Live recheck:** a direct call to
+`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?references=none`
+just now returned `200` immediately. Consistent with cycle 1228 already
+showing ESTAT clean.
+**Classification:** `gateway_issue` at 1227 (direct path OK, gateway metadata
+path failing) - per the monitor's own derivation this means the problem is on
+our side, not ESTAT's, for that one cycle.
+**New or chronic:** this exact empty `gateway metadata: Error:` body on ESTAT
+is a recurring pattern, previously logged at cycles 26, 997, 1087, 1140,
+1142 and 1143 (see entries above), distinct from the also-chronic
+`list_dataflows` 60s-timeout flap. This is at least the seventh occurrence,
+always single-cycle and self-resolving.
+**Recommended action:** no action; matches the long-standing recurring
+pattern. If the empty error body is ever accompanied by a non-empty message,
+or the flap stops self-resolving, that would be new and worth a closer look.
+**Could not determine:** the root cause of the intermittently empty gateway
+metadata error message, as in every prior occurrence.
+
+**Other endpoints:** ABS, BIS, ECB, FBOS, ILO, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all read healthy across cycles 1225-1228, no change.
+
+**Contracts:** no entries in `/api/contracts` `changes` this run. STATSNZ
+`auth:listing` remains `capability_appeared` (open since cycle 60, not new).
+BIS/ILO/IMF `references:contentconstraint` remain `ignored` (known
+architectural fact). No `broken` verdicts.
+
+**Other open items:** 130 `claude/` triage branches on `origin` as of this
+run, still above the 20 the skill flags for pruning; not actioned by this
+read-only routine. `main` freshness not reconfirmed this run; see this run's
+merge-to-main attempt in the session output.
+
+## 2026-11-04T06:44Z - cycle 1225
+
+**Changed:** ILO `provider_down` -> healthy (already resolved).
+
+**Previous state:** cycle 1222, read from branch
+`claude/sleepy-dijkstra-axrcjw` (the newest state found across branches).
+ILO was `provider_down` at cycle 1222; all other eleven endpoints healthy.
+
+**ILO**
+**Cycle saw:** cycle 1222 (started 2026-11-04T00:01:22Z) had `provider_down`:
+gateway metadata `403 Forbidden` from `sdmx.ilo.org`, gateway data `403 from
+provider`, direct metadata `403`. Cycles 1223, 1224 and 1225 (through
+2026-11-04T06:01:22Z) all show ILO healthy, no failing checks.
+**Live recheck:** `GET https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+just now returned `200` immediately.
+**Classification:** was `provider_down` (both gateway and direct metadata
+failing) at 1222, now healthy on both paths - provider-side, nothing to fix
+in our code.
+**New or chronic:** this is the broadest ILO 403 flap on record (previous
+ones, e.g. cycle 1168 and 1150, left the gateway path at least partly
+unaffected), but it resolved within one cycle (2 hours) and has stayed clear
+for three consecutive cycles since. Closing the watch item opened at 1222.
+**Contracts:** no changes in `/api/contracts` `changes`; `matrix` shows only
+the known architectural ones (`BIS`/`ILO`/`IMF` `references:contentconstraint`
+= `ignored`, `STATSNZ` `auth:listing` = `capability_appeared`, open since
+cycle 60, unchanged).
+**Recommended action:** none; treat as resolved. If ILO 403s on the gateway
+path specifically recur and widen further, that would be worth escalating.
+**Could not determine:** the root cause on ILO's side of the 403, as in
+every prior occurrence of this flap.
+
+## 2026-11-04T00:46Z - cycle 1222
+
+**Changed:** ILO healthy -> `provider_down`.
+
+**Previous state:** cycle 1219, read from branch
+`claude/sleepy-dijkstra-v3e7wv` (the newest state found across branches; `main`
+is still at cycle 1168). All twelve endpoints were healthy at 1219, and ILO
+stayed healthy through cycle 1221 per `/api/history`.
+
+**ILO**
+**Cycle saw:** cycle 1222 (started 2026-11-04T00:01:22Z): gateway metadata
+`403 Forbidden` from `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`,
+gateway data probe also `403`, direct metadata `HTTP 403`. Direct data and
+direct json both ok (`HTTP 200`).
+**Live recheck:** direct call to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now still returns
+`403`, served by Cloudflare (`server: cloudflare`, `cf-ray` present). Checked
+other providers (ECB, OECD) at the same time; both answered `200`
+immediately, so this is not a network problem on our end.
+**Classification:** `provider_down` per the monitor (metadata failing on both
+the gateway and direct paths) - provider-side, nothing to fix in our code.
+Broader than the last ILO 403 (cycle 1168, direct metadata only, gateway
+unaffected): this time the gateway path is also blocked, not just the direct
+probe.
+**New or chronic:** new as of cycle 1222. Same recurring Cloudflare-403
+pattern already logged for ILO (cycle 32, cycle 1150, cycle 1162, cycle
+1168); this is the fifth occurrence and the broadest so far.
+**Contract side effect:** `auth:listing`, `constraint:availableconstraint`,
+`references:all`, `references:contentconstraint`, and
+`references:descendants` all flipped to `broken` (`now: 403`), and
+`encoding:structure_xml` reads `skipped`. All five are downstream of the same
+metadata endpoint Cloudflare is blocking, not independent breaks.
+**Recommended action:** watch the next cycle; if it clears, close as another
+instance of the recurring ILO Cloudflare-403 flap. If it persists past one
+cycle, this would be the longest ILO outage of this kind seen so far and
+worth escalating.
+**Could not determine:** the root cause on ILO's/Cloudflare's side, as in
+prior occurrences.
+
+## 2026-11-03T18:44Z - cycle 1219
+
+**Previous state:** cycle 1216, read from branch
+`claude/sleepy-dijkstra-skztg9` (the newest state found across branches;
+`main` is still at cycle 1168, now 51 cycles behind).
+
+**Changed 1: ECB flapped degraded again, broader shape this time.**
+
+**History across the gap:** 1213-1215 healthy, 1216 `degraded` (reported
+last run), 1217 healthy, 1218 `degraded` again, 1219 healthy.
+**Cycle saw (1218, started 2026-11-03T16:01:22Z):** `gateway data: probe
+status: error; HTTP 504 from provider.`, `direct metadata: HTTP 504`,
+`direct data: HTTP 504`, `direct json: HTTP 500`. This is wider than the
+1216 flap, where gateway data only needed a retry and direct metadata
+still passed; at 1218 both the gateway path and every direct check failed.
+**Live recheck (now, cycle 1219 window):** direct metadata and direct data
+both answered `200` in under 1.2s; all twelve ECB contract probes in
+`/api/contracts` are back to `ok` with normal 175-280ms latencies (the
+1216 flap had these at 10-16s). Checked OECD and IMF direct endpoints at
+the same time; both answered immediately, so neither flap is this
+routine's network.
+**Classification:** provider-side both times (`degraded`, not
+`provider_down` or `gateway_issue` -- at 1216 metadata passed on both
+paths; at 1218 the failure was broader but still resolved on its own
+within one 2-hour cycle both times). No gateway code bug indicated.
+**New or chronic:** this is the second ECB flap in three cycles (1216 and
+1218), separated by one clean healthy cycle (1217). The open item from
+last run said "watch next cycle; close if it clears and stays clear" --
+it cleared at 1217 but did not stay clear. Keeping this open rather than
+closing it: two flares in 6 hours, with the second one wider than the
+first, reads as continuing instability rather than a single resolved
+event.
+**Recommended action:** keep watching. If a third flap appears within the
+next day or two, or if gateway data starts failing outright instead of
+recovering on retry, this is worth a closer look at ECB-side capacity
+rather than treating it as isolated noise.
+**Could not determine:** why this is recurring now after 23 clean cycles
+(1193-1215) when nothing in our own config changed; nothing in the
+responses says whether this is planned ECB-side maintenance or load.
+
+**Changed 2: ESTAT gateway_issue flap at cycle 1215, already resolved
+(not reported last run).**
+
+**Cycle saw (1215, started 2026-11-03T10:01:22Z):** `gateway metadata:
+Error:` -- the error message itself is empty. Direct metadata, direct
+data and direct json all stayed ok at 1215 (gateway-only failure, hence
+`gateway_issue`, which is the monitor's "ours" classification). Healthy
+again at cycle 1216 and every cycle since.
+**Why this is being reported now:** cycle 1215 fell inside the previous
+run's comparison window (previous-to-1216 was cycle 1213) but was not
+mentioned in that run's report. Reporting it now, marked as already
+resolved, per the rule that a fail-and-recover between runs still gets
+recorded once.
+**Note:** the empty error body (`Error:` with nothing after it) is the
+same shape already flagged as a bug-to-watch for ABS at cycle 26 ("if this
+recurs, the empty message is itself the bug to report"). It has now
+recurred, on a different endpoint. The failure itself resolved in one
+cycle; the empty, uninformative error message did not change and is still
+worth a fix so a future occurrence is diagnosable from the monitor output
+alone.
+**Classification:** `gateway_issue` -- ours, not ESTAT's. Low severity
+(resolved within the cycle), but the blank error message is a real gap:
+whatever raised it on our side swallowed the underlying exception text.
+**Could not determine:** what the underlying exception was, since the
+monitor's own record of it is blank.
+
+**Contract noise, not reported as changes:** none this run beyond the ECB
+probes already covered above.
+
+**Open items carried forward:**
+- STATSNZ `auth:listing` is still `capability_appeared` (listing succeeds
+  without credentials). First seen cycle 60, unchanged at 1219, not
+  re-reported since nothing changed.
+- 127 `claude/` triage branches on origin as of this run (up from 126 at
+  cycle 1216). Still above the 20 the skill flags for pruning; not
+  actioned by this read-only routine.
+- `main` is still at cycle 1168, now 51 cycles behind. This run's own
+  merge-to-main attempt is reported separately in the session output.
+- Monitor bug noted previously: `/api/history` computes status without
+  contracts, so a contract-only `degraded` state never shows up in
+  `/api/history`, only in `/api/status`. Not re-confirmed this run since
+  no contract-only state occurred, but still believed true.
+- Blank gateway-metadata error message: previously only seen on ABS
+  (cycle 26), now also seen on ESTAT (cycle 1215). Worth a fix on our
+  side so the next occurrence carries a real error string.
+- Long-running architectural facts, not incidents: ILO
+  `/availableconstraint/` returns 500 (constraints come via
+  `?references=all`); ESTAT has no practical constraint support; ESTAT
+  direct json check is skipped by design; BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` charset/version order
+  flips cosmetically, verdict always stays `ok`.
+
+## 2026-11-03T12:44Z - cycle 1216
+
+**Previous state:** cycle 1213, read from branch
+`claude/sleepy-dijkstra-08p4s3` (the newest state found across branches; `main`
+is still at cycle 1168, 48 cycles behind).
+
+**Changed 1: ECB healthy -> degraded.**
+
+**Cycle saw (1216, started 2026-11-03T12:01:22Z):** direct data failing with
+`HTTP 500`. Gateway data also only succeeded on a retry (2 attempts,
+6931ms). Five contract assertions flipped to `broken`, all with `expected`
+200/404 and `observed 504`: `constraint:availableconstraint`,
+`references:all`, `references:descendants`, `references:none`,
+`references:parents`. Latencies on the broken contract rows were all
+10.1-10.2 seconds, and `encoding:structure_xml` (verdict `ok`) took 16.4
+seconds. `references:children`, `references:contentconstraint`, and
+`references:parentsandsiblings` stayed `ok`.
+**Live recheck:** still failing, same shape. A direct call to
+`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`
+timed out completely at 20s (curl code 000). Direct calls to
+`.../dataflow/ECB/EXR/latest?references=none&detail=allstubs` and
+`...?references=all&detail=allstubs` both returned `504` after ~10-11s.
+Checked OECD, IMF, and BIS metadata from the same runner at the same time;
+all three answered normally in under 1s, so this is not this routine's
+network.
+**Classification:** provider-side. Metadata succeeds on both gateway and
+direct paths, so this is not `provider_down` by the monitor's own
+definition; gateway data only recovered via retry. This reads as ECB
+itself being slow or overloaded right now (5-16s response times, several
+outright timeouts) rather than a contract or routing bug in our gateway.
+**History:** new as of cycle 1216; ECB was healthy for the preceding 23
+cycles (1193-1215, back to 2026-11-01T14:01Z). Not the old `HTTP 406`
+failure that was fixed around cycle 43 -- this is a different shape (500
+on direct data, 504 timeouts on the references/constraint probes). ECB
+had no open items carried from the previous run.
+**Recommended action:** watch the next one or two cycles. If it clears on
+its own, this was ECB-side load; if the 504s persist past a handful of
+cycles, it is worth confirming the gateway's own timeout/retry settings
+for ECB are still appropriate given 10s+ live response times.
+**Could not determine:** whether this is a planned ECB maintenance window,
+a capacity issue on their side, or an early sign of a new permanent
+quirk; nothing in the responses themselves says why.
+
+**Changed 2: ILO degraded -> healthy (resolved).**
+
+ILO was `degraded` at cycle 1213 purely on a contract probe
+(`references:none` returning `HTTP 403`, expected 200), the same recurring
+pattern already logged at cycles 32, 1150, 1162, 1168, 1198, and 1201. At
+cycle 1216 all twelve checks and all contract assertions for ILO are `ok`
+(`references:contentconstraint` stays `informational`/`ignored`, as
+expected). This closes the "watch next cycle" item carried from the
+previous run's state file.
+
+**Contract noise, not reported as changes:** `ABS` and `ILO`
+`encoding:structure_xml` both flipped their `Content-Type` parameter
+order (`charset` vs `version` first) between cycles 1213 and 1216;
+verdict stayed `ok` both times. This is the known cosmetic flip already
+recorded as an architectural fact.
+
+**Open items carried forward:**
+- STATSNZ `auth:listing` is still `capability_appeared` (listing succeeds
+  without credentials). First seen cycle 60, unchanged at 1216, not
+  re-reported since nothing changed.
+- 126 `claude/` triage branches on origin as of this run (up from 125 at
+  cycle 1213). Still above the 20 the skill flags for pruning; not
+  actioned by this read-only routine.
+- `main` is still at cycle 1168, now 48 cycles behind. This run's own
+  merge-to-main attempt is reported separately in the session output.
+- Monitor bug noted previously: `/api/history` computes status without
+  contracts, so a contract-only `degraded` state (like ILO at 1213) never
+  shows up in `/api/history`, only in `/api/status`. Confirmed again this
+  run. Trust `/api/status`, not `/api/history`, for contract-driven
+  states.
+- Long-running architectural facts, not incidents: ILO
+  `/availableconstraint/` returns 500 (constraints come via
+  `?references=all`); ESTAT has no practical constraint support; ESTAT
+  direct json check is skipped by design; BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` charset/version order
+  flips cosmetically, verdict always stays `ok`.
+
+## 2026-11-03T06:44Z - cycle 1213
+
+**Changed:** ILO healthy -> `degraded` (API contract broken: `references:none`).
+
+**Previous state:** cycle 1210, read from branch
+`claude/sleepy-dijkstra-jo3qhp` (the newest state found across branches). All
+twelve endpoints were healthy at 1210.
+
+**ILO**
+**Cycle saw:** the `references:none` contract probe (`GET
+/ILO/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?references=none&detail=allstubs`)
+returned `HTTP 403`, expected `200`; verdict `broken`. Every other check in
+the cycle passed: gateway metadata, gateway data, direct metadata, direct
+data, direct json were all `ok`, and the other 11 contract assertions on ILO
+stayed `ok` (several noted "ignored-detection unavailable: no
+references=none baseline this cycle", a knock-on of the same 403 rather than
+a separate problem).
+**Live recheck:** the same URL just now returned `200` with a normal
+structure document body. Other providers answered normally in the same
+window (ILO's own direct/gateway checks in this same cycle also succeeded),
+so this is not a network problem on this routine's side.
+**Classification:** provider-side, transient. The monitor's own
+check-based status (`gateway`/`direct` metadata, data, json) never left
+healthy this cycle; the only failure was this one contract probe, and
+`derive_status` promotes any `broken` contract verdict to `degraded` even
+when every check passes. Not a gateway bug: the gateway path was never
+exercised by this specific probe and the gateway's own checks against ILO
+passed.
+**New or chronic:** new as of cycle 1213 on this specific probe, already
+resolved by the time of this live recheck. ILO has a well-established
+pattern of intermittent 403s on its direct path (cycle 32, cycle 1150,
+cycle 1162, cycle 1168, cycle 1198, cycle 1201), always self-resolving within
+a cycle or two; this is the same pattern landing on the `references:none`
+contract check rather than on the main metadata/data/json checks.
+**Recommended action:** no action; watch for recurrence. If `references:none`
+keeps failing while the main checks stay green, that would point at something
+specific to that query shape (`detail=allstubs`) rather than a general
+provider blip.
+**Could not determine:** the root cause on ILO's side of the 403, as in every
+prior occurrence of this flap.
+
+## 2026-11-03T00:46Z - cycle 1210
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy (resolved, flap
+inside this run's window).
+
+**Previous state:** cycle 1207, read from branch
+`claude/sleepy-dijkstra-sisy5n` (the newest state found across branches;
+`main` is still at cycle 1168). All twelve endpoints were healthy at 1207.
+
+**ESTAT**
+**Cycle saw:** cycle 1209 (started 2026-11-02T22:01:22Z): `gateway metadata:
+Error:` (empty body) after 2 attempts. Gateway data, direct metadata, direct
+data and direct json all ok. Cycle 1208 and cycle 1210 (current) both show
+ESTAT fully healthy; only cycle 1209 was affected. All eleven other endpoints
+were healthy at cycle 1209 too, so this was not a network-wide problem on
+this run's side.
+**Live recheck:** direct call to
+`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest?detail=allstubs`
+just now returned `200` in 5.4s, and ECB's direct endpoint answered `200` in
+1.0s at the same time, confirming the network path from this run is fine and
+ESTAT is reachable right now.
+**Classification:** `gateway_issue` per the monitor (direct path ok, gateway
+path failing) - ours, not the provider's.
+**Root cause:** already found and documented in this log (see the cycle
+1144 entry): `tools/sdmx_tools.py:208-210` returns `{"error": str(e), ...}`
+on any exception inside `discover_dataflows`, and `main_server.py:477`
+builds `next_step=f"Error: {result['error']}"`. When the caught exception's
+`str(e)` is empty (a bare `TimeoutError()` is the leading suspect), the
+gateway reports exactly `"Error: "` with no detail. Not fixed in this run;
+this routine only commits to `docs/monitor/`.
+**New or chronic:** not a new bug. This is the same empty-body
+`gateway metadata: Error:` shape previously confirmed on ABS (cycles 26,
+1140, 1144) and on ESTAT itself (cycle 1143, reported in the cycle 1144
+entry). This is at least the fifth confirmed occurrence across both
+endpoints, now with a longer gap since the last one (1143 -> 1209, 66
+cycles / roughly 5.5 days) than the short cluster seen around cycle 1140-1144.
+**Recommended action:** no new action beyond what the cycle 1144 entry
+already recommended (fix the empty-exception-string path in
+`discover_dataflows` / `main_server.py:477`); this occurrence is further
+confirmation the bug is still live, not a new lead.
+**Could not determine:** whether the underlying exception is really a bare
+`TimeoutError`, since the gateway's own application log is not reachable
+from this environment, same limitation as every prior occurrence.
+
+**Other endpoints:** ABS, BIS, ECB, FBOS, ILO, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1210, no status change from 1207.
+
+**Contract side effects, not incidents:**
+- ECB: `encoding:structure_xml`, `references:children` and
+  `references:parentsandsiblings` each show a `504 -> 200`/`504 -> ok-value`
+  entry in `/api/contracts` `changes`; `verdict` stayed `ok` throughout and
+  ECB's endpoint status never left `healthy` in this window. This is the
+  same contract-only transient-504-then-clears noise already documented
+  for ECB elsewhere in this log; not a new incident.
+- ILO: `encoding:structure_xml` Content-Type charset/version parameter
+  order flipped cosmetically again; verdict stayed `ok`, same long-running
+  cosmetic pattern on ABS/ILO/OECD.
+
+**Open items carried forward:**
+- ILO degraded->healthy flap at cycle 1201 (direct metadata/data/json all
+  403, recovered by 1202, healthy through 1210 checked this run) was
+  already reported in full by an earlier run per that run's own state
+  notes. Not re-reported here; this is the last run that will carry it as
+  an open item, since it is now nine cycles resolved.
+- STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) still
+  present at cycle 1210. Still open, not re-reported since no new change.
+- 124 `claude/` triage branches on origin as of this run (up from 123 at
+  cycle 1207 per that run's notes). Still above the 20 the skill flags for
+  pruning; not actioned by this read-only routine.
+- `main` is still only through cycle 1168, 42 cycles behind this run. This
+  run's own merge-to-main attempt is reported separately in the session
+  output; if it fails too, findings stay recorded on this branch and the
+  next run's branch-scan will pick them up.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT direct json check is skipped by
+  design (Eurostat returns 406 for SDMx-JSON); BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` Content-Type
+  charset/version parameter order flips cosmetically from time to time,
+  verdict always stays `ok`.
+
+## 2026-11-02T06:45Z - cycle 1201
+
+**Changed:** ILO healthy -> `degraded` again (direct metadata, direct data, and
+direct json, all HTTP 403).
+
+**Previous state:** cycle 1198, read from branch
+`claude/sleepy-dijkstra-56i6k2` (the newest state found across branches;
+`main` is still at cycle 1168). At that point ILO was itself `degraded`
+(direct data and json 403, already reported). ILO then recovered to healthy
+at cycles 1199 and 1200, before failing again at this cycle, 1201.
+
+**ILO**
+**Cycle saw:** cycle 1201 (started 2026-11-02T06:01:22Z): direct metadata,
+direct data, and direct json all `HTTP 403`. Gateway metadata and gateway
+data both ok. This is a broader failure than the cycle 1198 occurrence, which
+left direct metadata unaffected; it is closer in shape to cycle 1186's
+`provider_down` (metadata, data, and json all 403), except this time the
+gateway's own calls to ILO still succeeded. Contract probes went `broken` for
+`auth:listing` and `constraint:availableconstraint` (both newly broken this
+cycle, as a consequence of direct metadata also failing) plus
+`errors:missing_artefact`, `references:all`, `references:children`,
+`references:contentconstraint`, `references:descendants`, `references:none`,
+`references:parents`, and `references:parentsandsiblings` (200/404/500 -> 403,
+same as the 1198 pattern plus `parentsandsiblings` newly affected). All of
+these are a direct consequence of the same 403s on the direct path, not
+separate issues.
+**Live recheck:** direct calls at 2026-11-02T06:44Z to the same ILO paths
+(`dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`,
+`data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1` with both
+the SDMx-CSV and SDMx-JSON 2.0.0 Accept headers) all returned `200`
+immediately. The cycle's 403s have already cleared, as in every prior
+occurrence.
+**Classification:** `degraded` per the monitor - mixed, not a gateway bug: the
+gateway's own calls to ILO succeeded in the same cycle, so this is
+provider-side (ILO's edge/Cloudflare-level 403, intermittent) rather than
+something wrong in our code.
+**New or chronic:** this is the latest occurrence of ILO's long-recurring
+403 pattern (previously logged at cycles 32, 1066, 1078, 1102, 1108, 1114,
+1138, 1150, 1162, 1168, 1174, 1186, and 1198, among others). The exact set of
+affected checks varies cycle to cycle (sometimes only data and json, sometimes
+metadata too, sometimes the gateway path as well at cycle 1186) but it is the
+same underlying transient-403 issue each time, and it self-resolves within one
+to a few cycles every time it has been observed. Checked other provider hosts
+directly at the same time (pacificdata.org, ECB, OECD, STATS NZ) - all
+answered; the other eleven monitored endpoints all read `healthy` in this same
+cycle. This rules out a network problem on this routine's side; it is isolated
+to ILO.
+**Recommended action:** no action beyond watching; every prior occurrence of
+this pattern has self-resolved without intervention, and the live recheck
+already shows it cleared.
+**Could not determine:** the root cause on ILO's side of the 403, as in every
+prior occurrence.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1201, no change from cycle 1198. ABS's
+`encoding:structure_xml` Content-Type parameter order flipped again
+(cosmetic, verdict stayed `ok`, not a finding - the known architectural
+behavior). STATSNZ `auth:listing` remains `capability_appeared` (first seen
+cycle 60), unchanged, not re-reported. BIS and IMF `references:contentconstraint`
+remain `ignored` (accepted and silently dropped), unchanged, not re-reported.
+
+**Open items carried forward:**
+- 121 `claude/` triage branches on origin as of this run (up from 120 at
+  cycle 1198). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is still only through cycle 1168, 33 cycles behind this run. This
+  run's own merge-to-main attempt is reported separately in the session
+  output; if it fails too, findings stay recorded on this branch and the next
+  run's branch-scan will pick them up.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT direct json check is skipped by design
+  (Eurostat returns 406 for SDMx-JSON); BIS/ILO/IMF `references:contentconstraint`
+  reads `ignored` (accepted and silently dropped); ABS/ILO/OECD
+  `encoding:structure_xml` Content-Type charset/version parameter order flips
+  cosmetically from time to time, verdict always stays `ok`.
+
+## 2026-11-02T00:44Z - cycle 1198
+
+**Changed:** ILO healthy -> `degraded` (direct data and direct json, HTTP 403).
+
+**Previous state:** cycle 1195, read from branch
+`claude/sleepy-dijkstra-btqvif` (the newest state found across branches; `main`
+is still at cycle 1168). All twelve endpoints were healthy at 1195, and stayed
+healthy through cycles 1196 and 1197.
+
+**ILO**
+**Cycle saw:** cycle 1198 (started 2026-11-02T00:01:22Z): direct data `HTTP
+403` and direct json `HTTP 403`, both after 2 attempts. Direct metadata,
+gateway metadata and gateway data all ok (gateway data returned 120
+observations). Contract probes on the same cycle went `broken` for
+`errors:missing_artefact` (404 -> 403), `references:all`, `references:children`,
+`references:contentconstraint`, `references:descendants`, `references:none`,
+and `references:parents` (all 200 -> 403) - a direct consequence of the same
+403s on the direct path, not a separate issue. `encoding:structure_xml` read
+`skipped` (403, so encoding could not be judged).
+**Live recheck:** direct calls to the same ILO paths just now
+(`dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`,
+`data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1` with both
+the SDMx-CSV and SDMx-JSON 2.0.0 Accept headers) all returned `200`
+immediately. The cycle's 403s have already cleared.
+**Classification:** `degraded` per the monitor - mixed, not a gateway bug:
+the gateway's own calls to ILO succeeded in the same cycle, so this is
+provider-side (ILO's direct-path 403, likely edge/Cloudflare-level and
+intermittent, as in prior occurrences) rather than something wrong in our
+code.
+**New or chronic:** new as of cycle 1198 relative to the last run, but this is
+a long-recurring pattern for ILO's direct path (previously logged at cycles
+32, 1066, 1078, 1102, 1108, 1114, 1138, 1150, 1162, 1168, 1174, 1186, among
+others). Checked other providers (ECB, OECD) live at the same time; both
+answered 200 immediately, so this is isolated to ILO, not a network problem
+on this routine's side.
+**Recommended action:** no action beyond watching the next cycle; every prior
+occurrence of this exact shape has self-resolved within one to a few cycles,
+and the live recheck already shows it cleared.
+**Could not determine:** the root cause on ILO's side of the 403, as in every
+prior occurrence.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1198, no change from 1195. No other contract
+assertion changed; STATSNZ `auth:listing` remains `capability_appeared`
+(first seen cycle 60), unchanged, not re-reported.
+
+**Open items carried forward:**
+- 120 `claude/` triage branches on origin as of this run (up from 119 at
+  cycle 1195). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is still only through cycle 1168. This run's own merge-to-main
+  attempt is reported separately in the session output; if it fails too,
+  findings stay recorded on this branch and the next run's branch-scan will
+  pick them up.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; BIS/ILO/IMF `references:contentconstraint`
+  reads `ignored` (accepted and silently dropped); ABS/ILO/OECD
+  `encoding:structure_xml` Content-Type charset/version parameter order
+  flips cosmetically from time to time, verdict always stays `ok`.
+
+## 2026-11-01T12:42Z - cycle 1192
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy (resolved, flapped at
+cycle 1191).
+
+**Previous state:** cycle 1189, read from branch
+`claude/sleepy-dijkstra-criyv2` (the newest state found across branches;
+`main` is still at cycle 1168). All twelve endpoints were healthy at 1189.
+
+**ESTAT**
+**Cycle saw:** cycle 1191 (started 2026-11-01T10:01:22Z): `gateway metadata:
+Error:` - the failing check's own error string is empty. Direct metadata,
+direct data, direct json and gateway data all passed; only the gateway
+metadata check failed, and with no error text attached.
+**Live recheck:** by cycle 1192 (started 2026-11-01T12:01:22Z) ESTAT showed
+`healthy` with all checks passing, so the condition had already cleared by
+the time this run looked. No other endpoint showed any non-healthy cycle in
+the 1189-1192 window, so this was not a network problem on this run's side.
+**Classification:** `gateway_issue` per the monitor (gateway path failed,
+direct path ok) - this is ours, not provider-side. The empty error message is
+itself notable: the skill's own open-items history already flagged this exact
+shape (an empty `Error:` string on a gateway metadata check) on ABS at cycle
+26 as a bug worth reporting if it recurred. It has now recurred, on a
+different endpoint (ESTAT), which suggests the empty-message gap is in the
+gateway's shared error-handling path rather than anything ABS- or
+ESTAT-specific.
+**New or chronic:** new as of cycle 1191 for ESTAT; ESTAT's only previously
+known flap was the `list_dataflows` 60s timeout at cycles 54-55, a different
+shape. Self-resolved within one cycle (2 hours).
+**Contract side effect:** none; `/api/contracts` `changes` is empty this run,
+and the only non-`ok` verdict in the matrix is the already-open STATSNZ
+`auth:listing` `capability_appeared`, unchanged from prior runs.
+**Recommended action:** no action yet, since it already cleared and this is
+the first time this shape has hit ESTAT. If an empty-message `gateway
+metadata: Error:` recurs again on any endpoint, it is worth looking at the
+gateway's metadata-fetch exception handling directly rather than continuing
+to treat each occurrence as an isolated provider flap.
+**Could not determine:** what exception produced the empty error string, since
+the monitor's history only records the check's own blank message, not a
+traceback.
+
+**Other endpoints:** ABS, BIS, ECB, FBOS, ILO, IMF, OECD, SBS, SPC, STATSNZ,
+UNICEF all healthy at cycle 1192, no change from 1189.
+
+**Open items carried forward, unchanged this run:**
+- ILO recurring 403 pattern (cycles 1162, 1168, 1186): no new occurrence
+  through cycle 1192.
+- UNICEF 429 rate-limit shape (first seen cycle 1186): no recurrence through
+  cycle 1192.
+- STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) still
+  present at cycle 1192. Still open, not re-reported since no new change.
+- 118 `claude/` triage branches on origin as of this run (up from 117 at
+  cycle 1189). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is still only through cycle 1168, now 24 cycles behind. This run's
+  own merge-to-main attempt is reported separately in the session output.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT direct json check is skipped by design
+  (Eurostat returns 406 for SDMx-JSON); BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` Content-Type charset/version
+  parameter order flips cosmetically from time to time, verdict always stays
+  `ok`.
+
+## 2026-11-01T06:43Z - cycle 1189
+
+**Changed:** ILO `provider_down` -> healthy (resolved). UNICEF `degraded` ->
+healthy (resolved).
+
+**Previous state:** cycle 1186, read from branch
+`claude/sleepy-dijkstra-dp0cif` (the newest state found across branches;
+`main` is still at cycle 1168's PR). ILO was recorded `provider_down`,
+UNICEF `degraded`; the other ten endpoints healthy.
+
+**ILO**
+**Cycle saw at 1186:** full 403 on every path (gateway metadata, gateway
+data, direct metadata, direct data, direct json).
+**Resolved by:** cycle 1187, and has stayed healthy through 1188 and the
+current cycle 1189 - three consecutive healthy cycles.
+**Live recheck:** a direct call to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returned `200`
+immediately, no 403.
+**Classification:** resolved. This is the fourth occurrence of the recurring
+full/partial ILO 403 pattern already tracked in open items (cycle 1162 full,
+cycle 1168 metadata-only, cycle 1186 full again, now resolved as before).
+Each occurrence has self-resolved within one to two cycles; provider-side,
+nothing to fix in our code.
+**Could not determine:** the root cause on ILO's side of the 403, as in all
+prior occurrences.
+
+**UNICEF**
+**Cycle saw at 1186:** HTTP 429 on gateway data, direct data, and direct
+json; metadata on both paths fine, all contract checks ok.
+**Resolved by:** cycle 1187, healthy through 1188 and 1189.
+**Live recheck:** direct metadata call returned `200`. A manual direct data
+probe used a malformed dataflow id and returned `400` from our own bad
+query, not from the provider, so it is not evidence either way; the
+monitor's own three consecutive healthy cycles (1187-1189) are the stronger
+signal here.
+**Classification:** resolved. This was the first occurrence of this
+specific 429 rate-limit shape for UNICEF (prior UNICEF incidents were a
+full 503 outage at cycle 2 and `provider_down` at cycle 1162); worth keeping
+in view in case the rate limit recurs, but not actionable now.
+**Could not determine:** whether the 429 reflects a UNICEF-side quota that
+could recur under load.
+
+**Contract side effects:** no entries in `/api/contracts` `changes`.
+`STATSNZ auth:listing` still reads `capability_appeared`, same as every run
+since cycle 60; not re-reported as new.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC,
+STATSNZ all healthy at cycle 1189, no change from 1186.
+
+**Recommended action:** no action; both endpoints match their established
+self-resolving patterns. Continue watching ILO for a fifth occurrence and
+UNICEF for a repeat of the 429 shape specifically (as opposed to the earlier
+503/`provider_down` shape).
+
+**Open items carried forward:**
+- ILO's recurring 403 pattern (cycle 1162, 1168, 1186, each self-resolved
+  within 1-2 cycles) - watch for a fifth occurrence.
+- UNICEF 429 rate-limit shape, first seen cycle 1186, resolved by 1187 -
+  watch for recurrence.
+- STATSNZ `auth:listing` `capability_appeared`, first seen cycle 60, still
+  present. Still open, not re-reported since no new change.
+- 117 `claude/` triage branches on origin as of this run (up from 116 at
+  cycle 1186). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is only through cycle 1168, 21 cycles behind this run. This run's
+  own merge-to-main attempt is reported separately in the session output;
+  if it fails too, findings stay recorded on this branch and the next run's
+  branch-scan will pick them up.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; ESTAT direct json check is skipped by design
+  (Eurostat returns 406 for SDMx-JSON); BIS/ILO/IMF
+  `references:contentconstraint` reads `ignored` (accepted and silently
+  dropped); ABS/ILO/OECD `encoding:structure_xml` Content-Type
+  charset/version parameter order flips cosmetically from time to time,
+  verdict always stays `ok`.
+
+## 2026-11-01T00:44Z - cycle 1186
+
+**Changed:** ILO healthy -> `provider_down`. UNICEF healthy -> `degraded`.
+Both changed in the same cycle, 1186 (started 2026-11-01T00:01:22Z); the three
+preceding cycles (1183, 1184, 1185) were healthy for both, and the full window
+back to 1163 shows only one other ILO episode (cycle 1168, direct-metadata-only
+`degraded`) and no other UNICEF episode.
+
+**Previous state:** cycle 1183, read from branch
+`claude/sleepy-dijkstra-d4j14g` (the newest state found across branches;
+`main` is still at cycle 1168). All twelve endpoints were healthy at 1183.
+
+**ILO**
+**Cycle saw:** gateway metadata `403 Forbidden` from
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`; gateway data probe `403`;
+direct metadata, data, and json all `403` after 2 attempts each. Every
+contract assertion for ILO flipped to `403` in `/api/contracts` `changes`
+(`auth:listing`, `references:*`, `errors:missing_artefact`, etc.), verdict
+`broken` or `skipped`. The `auth:listing` assertion's error text reads
+"provider now demands credentials", but that is the check's own wording for
+any 403, not a confirmed auth change.
+**Live recheck:** disagreement. A direct call to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now (00:43Z)
+returned `200` immediately, no 403, with normal Cloudflare-fronted headers.
+**Classification:** `provider_down` per the monitor (metadata failed on both
+gateway and direct paths at cycle time) -> provider-side, nothing to fix in
+our code.
+**History:** this is the same recurring ILO 403-across-everything pattern
+already logged at cycle 1162 (2026-10-30T00:44Z) and, in a narrower
+metadata-only form, at cycle 1168. Three full or partial occurrences in the
+last 48 hours now, each self-resolving within about one cycle, consistent
+with the long-standing flap first noted at cycle 32.
+**Recommended action:** no action; live recheck already shows recovery. If a
+fourth full occurrence lands within the next day or two, treat the pattern as
+more frequent than before and worth a closer look at whether ILO changed
+something on their WAF/Cloudflare front.
+**Could not determine:** the root cause on ILO's side of the 403, as in prior
+occurrences.
+
+**UNICEF**
+**Cycle saw:** gateway data probe `429` ("HTTP 429 from provider"); direct
+data and direct json both `429` after 2 attempts. Gateway metadata and direct
+metadata both stayed `200`/ok. All UNICEF contract assertions in
+`/api/contracts` read `ok` this cycle (the contract checks hit the structure
+endpoints, which were unaffected; only the data-retrieval endpoints were
+rate-limited).
+**Live recheck:** disagreement. A direct call to
+`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest/dataflow/UNICEF/all/latest`
+just now (00:43Z) returned `200` immediately, no 429.
+**Classification:** `degraded` per the monitor (gateway data, direct data,
+direct json failing; metadata on both paths fine) -> provider-side rate
+limiting, not a gateway bug, since gateway and direct failed identically.
+**History:** UNICEF's last episode in this window was at cycle 1162
+(2026-10-30T00:44Z), but that was a full `503 provider_down` across every
+path, not a `429` on data endpoints only. This is a different failure shape:
+a rate limit on data retrieval rather than a service outage. First time this
+specific shape (429, data-only) has shown up in the 48h history checked here.
+**Recommended action:** no action; live recheck already shows recovery.
+Watch for a repeat with the same 429 shape, which would point at UNICEF
+tightening rate limits on the data endpoint specifically.
+**Could not determine:** whether the 429 came from a UNICEF-side rate limit
+tied to request volume across all monitor/gateway users, or something
+specific to this monitor's request pattern.
+
+Both providers also stayed outside the network-connectivity concern: ABS,
+BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC, STATSNZ all read healthy in the
+same cycle 1186, and this run's own direct calls to ILO and UNICEF both
+succeeded on live recheck, so there is no sign of a network problem on either
+the monitor's or this routine's side.
+
+Housekeeping: 116 `claude/` triage branches on origin as of this run, still
+well above the 20 the skill flags for pruning; not actioned by this
+read-only routine. `main` remains stuck at cycle 1168 (18 cycles behind this
+run); this run's own merge-to-main attempt is reported separately in the
+session output.
+
+## 2026-10-31T12:44Z - cycle 1180
+
+**Changed:** ABS healthy -> `gateway_issue` -> healthy (resolved). ESTAT healthy
+-> `gateway_issue` -> healthy (resolved). Both on the same cycle.
+
+**Previous state:** cycle 1177, read from branch
+`claude/sleepy-dijkstra-7b39w4` (the newest state found across branches). All
+twelve endpoints were healthy at 1177.
+
+**ABS and ESTAT**
+**Cycle saw:** both moved to `gateway_issue` at cycle 1179 (started
+2026-10-31T10:01:22Z), each with a single failing check: `gateway metadata:
+Error:` (empty error body on both). No other endpoint failed at cycle 1179.
+Both were back to healthy with all checks passing by cycle 1180 (started
+2026-10-31T12:01:22Z, the current cycle) and remain healthy now via
+`/api/status`.
+**Live recheck:** not applicable to the provider directly, since the failing
+check is the gateway-path metadata call, not a direct-provider call, and the
+most recent cycle already shows it healthy again.
+**Classification:** `gateway_issue` per the monitor (gateway path failed,
+direct paths ok) - ours, not the providers'. Two unrelated endpoints failing
+the identical gateway metadata check with the same empty error message, in
+the same single cycle, and clearing together by the next cycle, points at a
+shared cause on the gateway or monitor side for that one cycle (e.g. a
+transient gateway restart, deploy, or timeout window) rather than two
+independent provider-side bugs.
+**New or chronic:** new as of cycle 1179, already resolved by 1180. ABS has
+shown this exact empty-error `gateway metadata` pattern before (cycle 26,
+noted in the skill as a known flap); this is the first time it has coincided
+with ESTAT on the same cycle.
+**Contract side effect:** `encoding:structure_xml` on ILO flipped Content-Type
+parameter order again (`version=2.1; charset=utf-8` ->
+`charset=utf-8; version=2.1`); verdict stayed `ok`. Same cosmetic flip already
+logged for ABS/ILO/OECD, not an incident.
+**Recommended action:** no action yet; watch for a recurrence of the empty
+`gateway metadata: Error:` message, especially if it starts hitting more than
+two endpoints at once or stops clearing within one cycle.
+**Could not determine:** what the empty error message actually was on the
+gateway side for either endpoint; the monitor does not retain more detail than
+`Error:` with no body.
+
+**Other endpoints:** BIS, ECB, FBOS, ILO, IMF, OECD, SBS, SPC, STATSNZ, UNICEF
+all healthy at cycle 1180, no change from 1177.
+
+**Open items carried forward, unchanged this run:**
+- STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) is still
+  present at cycle 1180. Still open, not re-reported since no new change.
+- 114 `claude/` triage branches on origin as of this run (up from 113 at
+  cycle 1177). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is still behind this run's branch history. This run's own
+  merge-to-main attempt is reported separately in the session output.
+
+## 2026-10-31T06:43Z - cycle 1177
+
+**Changed:** ILO `provider_down` -> healthy (resolved).
+
+**Previous state:** cycle 1174, read from branch
+`claude/sleepy-dijkstra-anuum1` (the newest state found across branches;
+`main` is still at cycle 1168). ILO was recorded `provider_down`; the other
+eleven endpoints healthy.
+
+**ILO**
+**Cycle saw:** resolved by cycle 1175 (started 2026-10-31T02:01:22Z) and has
+stayed healthy through 1176 and the current cycle 1177 - three consecutive
+healthy cycles since the 1174 403.
+**Live recheck:** three repeated direct calls to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now all returned
+`200` immediately, no flapping this time. ECB and OECD also answered `200`
+at the same time, so the network this routine runs on is not the issue.
+**Classification:** resolved. All ILO contract assertions read `ok` again
+(`references:contentconstraint` back to its usual `ignored`, not `broken`).
+**New or chronic:** this is the sixth occurrence of the recurring ILO 403
+pattern (cycle 32, 1150, 1162, 1168, 1174, now resolved). Cycle 1174 was the
+widest yet (every check, both paths) but still cleared within one cycle,
+consistent with all five prior occurrences.
+**Could not determine:** the root cause on ILO's side of the 403, as in
+every prior occurrence.
+
+**Other endpoints:** ABS, BIS, ECB, ESTAT, FBOS, IMF, OECD, SBS, SPC,
+STATSNZ, UNICEF all healthy at cycle 1177, no change from 1174.
+`/api/contracts` reports no new `changes`.
+
+**Open items carried forward, unchanged this run:**
+- STATSNZ `auth:listing` `capability_appeared` (first seen cycle 60) is still
+  present at cycle 1177. Still open, not re-reported since no new change.
+- 113 `claude/` triage branches on origin as of this run (up from 112 at
+  cycle 1174). Still above the 20 the skill flags for pruning; not actioned
+  by this read-only routine.
+- `main` is still only through cycle 1168. This run's own merge-to-main
+  attempt is reported separately in the session output.
+
+## 2026-10-31T00:48Z - cycle 1174
+
+**Changed:** ILO healthy -> `provider_down`. Also ESTAT healthy -> `gateway_issue` -> healthy between runs (already resolved).
+
+**Previous state:** cycle 1171, read from branch
+`claude/sleepy-dijkstra-fv6t0z` (the newest state found across branches).
+All twelve endpoints were healthy or ILO `degraded` (contract-only, see
+cycle 1171's own entry) at that run.
+
+**ILO**
+**Cycle saw:** cycle 1174 (started 2026-10-31T00:01:22Z): `HTTP 403` on
+every check on both paths - gateway metadata, gateway data, direct metadata,
+direct data, direct json. Ten of twelve contract assertions flipped to
+`broken` with `observed: 403` (`auth:listing`, `constraint:availableconstraint`,
+`errors:missing_artefact`, and all seven `references:*` assertions);
+`encoding:structure_xml` came back `skipped` because the 403 pre-empted the
+encoding check.
+**Live recheck:** repeated direct calls to both the metadata and data paths
+over several seconds returned an inconsistent mix of `200` and `403` on the
+same URLs with no change in request shape. Direct json consistently returned
+`200`. Checked ECB and ABS at the same time; both answered `200` immediately,
+so this is not a network problem on our end.
+**Classification:** `provider_down` per the monitor (metadata failing on
+both gateway and direct paths) - provider-side, not a gateway bug.
+**New or chronic:** this is the fifth occurrence of the same recurring
+ILO-403 pattern already logged at cycle 32, cycle 1150 (gateway+data), cycle
+1162 (all paths), and cycle 1168 (direct metadata only). This occurrence is
+the widest yet, hitting every check on both paths rather than a subset.
+**Recommended action:** watch the next cycle; if it clears and stays clear,
+treat as another self-resolving instance, same as the prior four. If 403s on
+every path persist for two consecutive cycles, that would be new territory
+(previous occurrences all cleared within one cycle) and would warrant
+escalation.
+**Could not determine:** the root cause on ILO's side, as in all prior
+occurrences; whether the flapping is rate-limiting, WAF behavior, or
+something else. We have no visibility into ILO's infrastructure.
+
+**ESTAT**
+**Cycle saw:** cycle 1173 (started 2026-10-30T22:01:22Z): `gateway_issue`,
+failing check `gateway metadata: Error:` (empty error body). Recovered to
+healthy by cycle 1174.
+**Classification:** matches the known chronic pattern (`list_dataflows`
+hitting our own call deadline under load, last seen at cycle 1170) - flapping
+that resolves within one cycle, not a new incident. The empty error body is
+the same shape previously flagged as worth watching if it recurs; it has now
+recurred (cycle 1170 and cycle 1173) without ever carrying a more specific
+message, which is itself worth a closer look at some point, but not urgent.
+**Could not determine:** whether the empty error body ever carries a fuller
+message internally that is being dropped before it reaches `/api/status`.
+
+**Also noted, not incidents:** `encoding:structure_xml` on ABS flipped
+Content-Type parameter order again (cosmetic, verdict stayed `ok`, same
+pattern as before). 112 `claude/` triage branches exist on origin, above the
+20 the skill flags for pruning; not actioned by this read-only routine.
+
+## 2026-10-30T18:45Z - cycle 1171
+
+**Changed:** ILO API contract `ok`/`broken` on four reference-query
+assertions, now recovered.
+
+**Previous state:** cycle 1168, read from this run's own branch
+`claude/sleepy-dijkstra-fv6t0z` (the newest state found across branches;
+`main` now carries cycle 1168 via a merged PR, so the previous open item about
+`main` lagging is closed).
+
+**Health checks (gateway/direct metadata, data, json):** all healthy at cycle
+1171, and have been healthy for cycles 1169-1171. The direct-metadata-403 flap
+reported at cycle 1168 (fourth occurrence of that pattern) did not recur; that
+open item is closed.
+
+**Contract checks:** `/api/contracts` reported 6 was/now changes, all on ILO,
+for cycle 1171 only:
+
+| Assertion | Was | Now | Verdict |
+| --- | --- | --- | --- |
+| `auth:listing` | 200 | 500 | `ok` (expected is "open", not a literal status code) |
+| `errors:missing_artefact` | 404 | 500 | `broken` |
+| `references:all` | 200 | 500 | `broken` |
+| `references:contentconstraint` | 200 | 500 | `broken` |
+| `references:descendants` | 200 | 500 | `broken` |
+| `encoding:structure_xml` | charset/version order flipped | same cosmetic flip seen before on ABS/ILO/OECD | `ok` |
+
+This is the condition that made `/api/status` label ILO `degraded` at cycle
+1171 (`monitor/derive.py` overrides a healthy checks-based status to `degraded`
+when any contract is `broken`; the underlying health checks never saw this,
+since `/api/history`'s per-cycle series does not pass contracts into
+`derive_status`, only `/api/status` does -- that split is by design, not a bug).
+
+**Live recheck (2026-10-30T18:45Z, a few minutes after cycle 1171):**
+`references=all`, `references=contentconstraint`, `references=descendants`,
+and `references=none` on
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` all
+returned `200`, and the missing-artefact probe returned `404` as expected.
+Already recovered. A sanity check against ECB's dataflow endpoint during the
+same recheck returned `200`, so this was not this routine's network.
+
+**Classification:** provider-side transient. The 500s hit only the
+structure/references queries used by the contract probes, not the gateway's
+own metadata/data/json health checks, which stayed `ok` throughout. Distinct
+from the previously-documented ILO 403 pattern (cycles 32, 1150, 1162, 1168) --
+this is a new sub-pattern (500, not 403) on the same endpoint family.
+
+**History:** new as of cycle 1171, single cycle, already resolved by recheck.
+Fifth-ish occurrence of ILO being the flakiest endpoint in this fleet, this
+time via a different symptom.
+
+**Recommended action:** no code change. `?references=all` remains the correct
+workaround for ILO's `/availableconstraint/` 500 (that assumption was not
+itself affected here, since by live recheck `references=all` works). Keep
+watching; if 500s on these reference queries recur, treat it as a new chronic
+pattern separate from the 403 one.
+
+**Could not determine:** whether the 500 was a one-off provider hiccup or an
+in-progress deploy on ILO's side that happened to straddle cycle 1171; ILO
+gives no error body distinguishing the two.
+
+**Also noted, not an incident:** ESTAT's `list_dataflows` gateway-metadata
+check timed out at 60s at cycle 1170 and recovered by 1171 -- the
+already-documented "times out under load, our own deadline firing as
+designed" pattern, not new.
+
+**Open items carried forward:** STATSNZ `auth:listing` `capability_appeared`
+(first seen cycle 60, still present, not re-reported). 111 `claude/` triage
+branches on origin (same ballpark as last run), still above the 20 the skill
+flags for pruning; not actioned by this read-only routine.
 
 ## 2026-10-30T12:43Z - cycle 1168
 
@@ -760,6 +6531,238 @@ succeeded, so the failures are isolated to ILO and UNICEF rather than a
 network problem on either the monitor's or this routine's side.
 
 
+## 2026-10-29T18:47Z - cycle 1159
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy (flapped between
+runs, already resolved).
+
+**Previous state:** cycle 1156, read from branch
+`claude/sleepy-dijkstra-5oeeei`, which is the newest state found across all
+`claude/*` branches and `main`. All twelve endpoints were healthy at 1156.
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT healthy at cycle 1156,
+`gateway_issue` at cycles 1157 and 1158 (both started 14:01:22Z and
+16:01:22Z, same failing check: `gateway metadata: tool call list_dataflows
+timed out after 60.0s`), healthy again at the current cycle 1159 (started
+18:01:22Z). Two consecutive flapped cycles, already resolved by the time
+this run looked.
+
+**Live recheck:** fetched the ESTAT dataflow listing directly
+(`GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`)
+just now: HTTP 200 in 28.2s for a 38MB body. Confirms the provider is up
+and reproduces why the listing is slow enough to occasionally exceed the
+gateway's internal call budget -> the same shape documented at cycle 1156
+(29.4s then) and earlier.
+
+**Classification:** `gateway_issue` by the monitor's own label (direct
+path presumably fine, only `gateway metadata` failed), but this is the
+known 60s `list_dataflows` timeout-under-load pattern, working as
+designed rather than a new code bug.
+
+**New or chronic:** chronic. At least the sixth and seventh occurrence of
+this specific timeout shape (cycles 1056, 1137, 1140, 1142, 1146, now
+1157 and 1158). Self-resolved within one cycle each time, same as every
+prior occurrence.
+
+**Contracts:** no new entries. `/api/contracts` `changes` still lists the
+ILO `auth:listing` / `dialect:sdmx3` / `errors:missing_artefact` was/now
+pairs (`403` -> `200`/`400`/`404`), but `/api/history` confirms ILO has
+been healthy continuously since cycle 1151 -- this is the already-resolved
+ILO flap from cycle 1150, previously reported and closed (ALERT commits
+`dfab96d` and `40bda1c`), not a new change. No assertion is newly `broken`
+or `capability_appeared`. STATSNZ `auth:listing` remains
+`capability_appeared` (open since cycle 60, unchanged, not re-reported).
+
+**Could not determine:** nothing beyond the usual: the gateway's own
+internal log is not reachable from this environment, so the exact
+queueing or concurrency reason the 60s budget was exceeded twice in a row
+this time (rather than the usual single cycle) is not independently
+confirmed beyond the direct-fetch timing match.
+
+**Recommended action:** none beyond what is already on record. Not
+re-reported going forward unless it changes shape or fails to self-resolve
+within one cycle.
+
+**Open items carried forward:** 108 `claude/` triage branches now on
+origin, up from 107 at cycle 1156. Still above the 20 the skill flags for
+pruning; not actioned by this read-only routine.
+
+## 2026-10-29T12:52Z - cycle 1156
+
+**Changed:** ESTAT healthy -> `gateway_issue` -> healthy (flapped between
+runs, already resolved).
+
+**Previous state:** cycle 1153, read from branch `claude/sleepy-dijkstra-0txgxa`,
+which is the newest state found across all `claude/*` branches and `main`.
+All twelve endpoints were healthy at 1153.
+
+**Cycle saw:** `/api/history` shows ESTAT healthy at cycles 1153 and 1154,
+`gateway_issue` at cycle 1155 (started 2026-10-29T10:01:22Z, failing check
+`gateway metadata: Error:`), healthy again at the current cycle 1156
+(started 12:01:22Z). A single-cycle flap, already resolved by the time this
+run looked.
+
+**Live recheck:** called the ESTAT provider directly
+(`GET https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`)
+just now: HTTP 200 in 29.4s for a 38MB body. That confirms the provider is
+up and also confirms why this is slow enough to occasionally trip a gateway
+call budget: the full ESTAT dataflow listing is large and already took
+nearly half of the monitor's 60s deadline on a direct, unproxied fetch.
+
+**Classification:** `gateway_issue` (direct path presumably fine, only
+`gateway metadata` failed). This is not a new bug: the empty `Error:` body
+is the same exception-formatting gap already root-caused at
+`tools/sdmx_tools.py:208-210` (a caught exception with an empty `str(e)`,
+likely a bare `TimeoutError`) feeding `main_server.py:477`. That shape was
+first seen on ESTAT at cycle 1143 and repeatedly on ABS before that
+(cycles 26, ~997, 1087, 1140, 1144). Still not fixed in code; this routine
+only commits to `docs/monitor/`.
+
+**New or chronic:** chronic. This is at least the second occurrence of the
+empty-body shape on ESTAT specifically (1143, now 1155), on top of the
+separately chronic 60s `list_dataflows` timeout-under-load flavor (cycles
+1056, 1137, 1140, 1142, 1146) that already has an explicit "working as
+designed" classification. Self-resolved within one cycle, same as every
+prior occurrence.
+
+**Contracts:** one entry in `changes` -- OECD `encoding:structure_xml`
+Content-Type parameter order flipped (`charset` and `version` swapped
+order), verdict stayed `ok`. This is the known cosmetic parameter-order
+flip, not a real change. No assertion is newly `broken` or
+`capability_appeared`. STATSNZ `auth:listing` remains `capability_appeared`
+(open since cycle 60, unchanged, not re-reported).
+
+**Could not determine:** whether this occurrence's root cause is really the
+same bare-exception path as the ABS/ESTAT history above, since the
+gateway's own internal log is not reachable from this environment.
+
+**Recommended action:** none beyond what is already on record. Not
+re-reported going forward unless it recurs again or fails to self-resolve
+within one cycle.
+
+**Open items carried forward:** 107 `claude/` triage branches now on
+origin, up from 106 at cycle 1153. Still above the 20 the skill flags for
+pruning; not actioned by this read-only routine.
+
+## 2026-10-29T06:43Z - cycle 1153
+
+**Changed:** ILO `gateway_issue` -> healthy (resolved).
+
+**Previous state:** cycle 1150, read from branch `claude/sleepy-dijkstra-0zwpgq`.
+ILO was recorded `gateway_issue` as its current, still-open status at that
+run's time (the last cycle then available); all other eleven endpoints
+healthy.
+
+**ILO - cycle saw:** `/api/history?hours=48` shows cycle 1150 (started
+2026-10-29T00:01:22Z) as the only affected cycle - `gateway metadata: Error:
+403 Forbidden` and `gateway data: HTTP 403 from provider`, direct path OK.
+Cycle 1151 (started 02:01:22Z) is already back to healthy, and so are 1152 and
+1153 (the current cycle). Three consecutive healthy cycles since the failure.
+
+**ILO - live recheck:** `curl` to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returns HTTP 200.
+
+**ILO - classification:** resolved, exactly as the previous run's "watch the
+next cycle" note anticipated. This is the same shape as cycle 1078 (gateway
+403, direct path fine, self-resolved by the next cycle with no code change) -
+ILO's documented 403 flakiness, not a stable gateway-side bug. No code action
+taken; this routine only commits to `docs/monitor/`.
+
+**ILO - new or chronic:** single-cycle flap (1150 only), now closed. Third
+confirmed occurrence of this exact pattern (cycles 32, 1078, 1150), all
+self-resolved within one to two cycles.
+
+**Recommended action:** none. Close the open item from cycle 1150; continue
+treating a bare one-cycle ILO gateway 403 as expected flakiness unless it
+persists past the next cycle again.
+
+**Could not determine:** what causes ILO's provider-side 403 to appear and
+clear within a single two-hour cycle (rate limiting vs. transient edge/WAF
+block); the pattern has recurred three times without enough information to
+tell which.
+
+**Other checks this run:** no other endpoint changed status across cycles
+1150-1153 (all eleven others stayed healthy throughout). `/api/contracts`
+`changes` is empty; the only non-`ok` verdict in the matrix is STATSNZ
+`auth:listing` = `capability_appeared`, unchanged since cycle 60 and already
+on record as an open item, not re-reported. `stale` is false and
+`gateway_up` is true at cycle 1153. Branch count on `origin/claude/*` is 106,
+up from 105 at cycle 1147, still above the 20 the skill flags for pruning;
+not actioned by this read-only routine.
+
+## 2026-10-29T00:44Z - cycle 1150
+
+**Changed:** ILO healthy -> `gateway_issue` (new at cycle 1150, still current,
+no later cycle exists yet). UNICEF flapped healthy -> `provider_down` ->
+healthy between runs, already resolved by the time of this read.
+
+**Previous state:** cycle 1147, read from this same branch
+(`claude/sleepy-dijkstra-0zwpgq`). All twelve endpoints were healthy.
+
+**ILO - cycle saw:** `/api/status` at cycle 1150 (started 2026-10-29T00:01:22Z)
+shows `gateway metadata: Error: Client error '403 Forbidden' for url
+'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'` and `gateway data: probe
+status: error; HTTP 403 from provider.`, with both direct checks passing.
+`/api/history?hours=48` confirms cycles 1148 and 1149 were healthy; 1150 is the
+only affected cycle so far, and it is the newest cycle (no later data exists to
+say whether it has already recovered).
+
+**ILO - live recheck:** `curl` to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` about 40 minutes after the
+cycle returned one 403, then five consecutive 200s over the next ~10 seconds.
+ECB answered 200 at the same time, ruling out a network-wide problem on this
+run's side. The direct path is intermittently flaky right now, consistent with
+the monitor's own "direct OK" read moments before or after the gateway's
+request landed in a bad window.
+
+**ILO - classification:** `gateway_issue` per the monitor (direct path OK,
+gateway path failing), which the monitor's vocabulary marks as ours to fix.
+The failing checks are the gateway's dataflow listing probe (`tools/sdmx_tools.py`
+`list_dataflows` / `discover_dataflows`, metadata and data channels against
+`GET /dataflow/ILO/all/latest`). However, this exact shape - ILO 403 on the
+gateway path only, direct path fine - already happened at cycle 1078 and
+resolved on its own by cycle 1081 with no code change, matching ILO's
+documented 403 flapping rather than a stable bug in our request.
+
+**ILO - new or chronic:** new as of this single cycle (1148 and 1149 were
+clean). ILO has a documented history of brief 403 flaps on both the direct and
+gateway paths (cycle 1138 this window, cycle 1078 previously, both recovered
+unassisted).
+
+**Recommended action:** watch the next cycle before treating this as a code
+bug. If `gateway_issue` persists past one more cycle without a matching direct
+failure, that would be new evidence of an actual asymmetry between the
+gateway's and the direct probe's request and worth root-causing.
+
+**Could not determine:** whether this one cycle's gateway 403 has already
+recovered, since cycle 1150 is still the newest cycle at the time of this
+read.
+
+**UNICEF - cycle saw:** `/api/history?hours=48` shows cycle 1149 (started
+2026-10-28T22:01:22Z) with `gateway metadata: Error: Server error '503 Service
+Unavailable'`, `gateway data: probe status: error; HTTP 503`, and both direct
+checks at HTTP 503 too. Cycle 1150 shows all UNICEF checks healthy again.
+`/api/contracts` `changes` confirms the same recovery across all fourteen
+UNICEF assertions (503 -> 200/400/404 as expected per assertion).
+
+**UNICEF - classification:** provider-side (`provider_down`, every path
+failing together, nothing gateway-specific). Matches the documented UNICEF 503
+flapping pattern (first seen at cycle 2), already resolved by the next cycle.
+
+**UNICEF - recommended action:** none; treat as resolved.
+
+**Other notes:** `encoding:structure_xml` cosmetic header-order flip
+(`charset`/`version` order) recorded again for ILO and OECD, verdict stays
+`ok` both ways, consistent with the known cosmetic noise for that assertion.
+STATSNZ `auth:listing` `capability_appeared` is unchanged from cycle 1147,
+still open, not re-reported. 105 `claude/` triage branches remain on origin,
+unchanged from the last run, still above the 20 the skill flags for pruning.
+
+Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+returns 500 (constraints come via `?references=all`); ESTAT has no practical
+constraint support; BIS/ILO/IMF `references:contentconstraint` reads `ignored`
+(accepted and silently dropped).
+
 ## 2026-10-28T18:45Z - cycle 1147
 
 **Changed:** ABS `gateway_issue` -> healthy (resolved). ESTAT flapped
@@ -909,6 +6912,100 @@ unmerged PRs (#307-#310 and others) still have not landed. `origin/claude/*`
 branch count is 105 (up from 104), still above the 20 the skill flags for
 pruning, not actioned by this read-only routine.
 
+## 2026-10-28T06:45Z - cycle 1141
+
+**Changed:** ILO `provider_down` (reported at cycle 1138) -> healthy by
+cycle 1139, confirmed through 1141. ESTAT flapped healthy -> `gateway_issue`
+-> healthy again at cycle 1140 (a second occurrence of the same list_dataflows
+timeout seen at cycle 1137). ABS flapped healthy -> `gateway_issue` -> healthy
+at cycle 1140, with the specific empty-error-body shape this skill's own notes
+flag as worth re-reporting if it recurs.
+
+**Previous state:** cycle 1138, read from this branch's own
+`docs/monitor/triage-state.json` (the newest state found across branches,
+and already merged into `main` at commit `c009384`). That state recorded ILO
+as `provider_down` and listed it as an open item to watch.
+
+**ILO - cycle saw:** healthy at cycles 1139, 1140, and 1141 (no entries in
+`failing` for any of the three). No repeat of the cycle 1138 403s on any
+check.
+
+**ILO - live recheck:** `curl` to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` just now returns HTTP 200
+in 3.0s. A control request to ECB over the same session returned 200 in
+under a second, ruling out a network problem on this session's side.
+
+**ILO - classification:** resolved. The cycle 1138 block was `provider_down`
+(theirs, not ours) and matched the established Cloudflare-flap pattern from
+PR #307; it did not persist past one cycle, as that pattern predicts.
+
+**ILO - new or chronic:** closes the open item carried from the cycle 1138
+entry. No action needed unless it recurs.
+
+**ILO - could not determine:** nothing outstanding; this item is closed.
+
+**ESTAT - cycle saw:** cycle 1140 (started 2026-10-28T04:01:22Z):
+`gateway metadata: tool call list_dataflows timed out after 60.0s`. Recovered
+by cycle 1141. This is the same failure text as the cycle 1137 flap already
+reported in the cycle 1138 entry.
+
+**ESTAT - live recheck:** not performed; the monitor's own cycle 1141 already
+shows ESTAT healthy, and this is the second occurrence of a known,
+self-resolving pattern.
+
+**ESTAT - classification:** `gateway_issue` at the time, but the known
+"`list_dataflows` under load" flap, not a gateway bug -> our own call
+deadline firing as designed, same as cycle 1137 and cycle 1056.
+
+**ESTAT - new or chronic:** chronic, intermittent. Two occurrences now
+visible in this run's window (1137, 1140) roughly 6 hours apart. Not escalated
+unless the gap between occurrences shortens or it stops self-resolving.
+
+**ESTAT - could not determine:** whether this is trending more frequent;
+only two data points are visible in the 48h window pulled this run.
+
+**ABS - cycle saw:** cycle 1140 (started 2026-10-28T04:01:22Z):
+`gateway metadata: Error:` with an empty error message. Recovered by cycle
+1141. This is the exact shape flagged as notable in the skill's own notes
+(originally seen at cycle 26): "`gateway metadata: Error:`" with nothing
+after it.
+
+**ABS - live recheck:** first attempt to
+`https://data.api.abs.gov.au/rest/dataflow/ABS/all/latest` timed out at 30s
+with no response (curl exit, HTTP 000). A control request to ILO succeeded
+in the same window, so the network path itself was not broadly down. A
+second attempt to the same ABS URL moments later returned HTTP 200 in 1.4s
+with a valid structure document, and a plain HEAD to
+`/rest/dataflow/all/all/latest` returned HTTP 405 (also a normal response,
+just the wrong HTTP verb for that path). So the live recheck itself was a
+one-off transient timeout, not a repeat of the cycle 1140 failure.
+
+**ABS - classification:** `gateway_issue` at the time. Per the skill's own
+note, a recurrence of this specific empty-error-body shape is "itself the
+bug to report": the gateway's error handling for this call is losing or
+never populating the error detail, which matters for anyone trying to
+diagnose a future ABS failure from the monitor's record alone, independent
+of whether ABS itself was actually down for that cycle.
+
+**ABS - new or chronic:** first confirmed recurrence since the cycle 26
+instance this skill's notes were written from. Not frequent enough yet to
+call chronic; treat the next occurrence as confirmation it is a standing gap
+in the gateway's error reporting rather than a one-off.
+
+**ABS - could not determine:** whether ABS itself returned an error with no
+body, or whether the gateway's error-formatting code dropped a body that was
+present. The monitor's recorded string does not distinguish the two, which
+is the gap being flagged.
+
+**Other open items carried forward, unchanged:** SBS remains stable (healthy
+every cycle 1135-1141, no new data). STATSNZ `auth:listing`
+`capability_appeared` is still present at cycle 1141; not re-reported, no
+change since first seen at cycle 60. The open-PR backlog against `main` has
+grown to 43 open PRs (from 29 noted in the cycle 1138 entry); `main` is
+caught up through this run's own branch (commit `c009384`) but the
+intervening unmerged PRs (#307-#310 and others) still have not landed.
+Branch count on `origin/claude/*` is 104, unchanged from the last run.
+
 ## 2026-10-28T00:45Z - cycle 1138
 
 **Changed:** ILO healthy -> `provider_down` (new at cycle 1138, intermittent
@@ -1014,6 +7111,423 @@ all healthy and unchanged across cycles 1135-1138.
   `ignored` (accepted and silently dropped); ABS/ILO
   `encoding:structure_xml` Content-Type charset/version order flips
   cosmetically from time to time, verdict always stays `ok`.
+
+## 2026-10-27T12:49Z - cycle 1132
+
+**Changed:** ESTAT healthy -> gateway_issue -> healthy (already resolved by
+the time this run looked)
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-jngwiu`, cycle
+1129, 2026-10-27T06:44Z) recorded all twelve endpoints healthy.
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT healthy at cycle 1130
+(08:01Z), `gateway_issue` at cycle 1131 (10:01Z) with failing check
+`gateway metadata: Error:` (empty error body, direct path not in the
+failing list so presumed to have passed), then healthy again at cycle 1132
+(12:01Z, the current cycle). One cycle wide, already recovered.
+
+**Live recheck:** ESTAT provider is healthy now: a direct `curl` to
+`ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT` returned
+200. It took 28.9s, and a control request to ECB over the same path took
+29.9s for the same 200 - both suspiciously close to this session's 30s
+curl timeout, suggesting elevated latency from this session's network to
+these hosts right now rather than anything ESTAT-specific. Could not
+recheck the gateway's own `list_dataflows` call directly: the gateway host
+(`sdmx-mcp-gateway-production.up.railway.app`) is not in this routine's
+allowed host list, only the monitor and provider hosts are.
+
+**Classification:** `gateway_issue` per the monitor - direct path passing,
+gateway path failing, so this is ours, not ESTAT's, if it recurs.
+
+**New or chronic:** Within the same 48h window, ESTAT also hit
+`gateway_issue` at cycle 1113 (2026-10-25T22:01Z) with
+`gateway metadata: tool call list_dataflows timed out after 60.0s` - the
+known "ESTAT list_dataflows times out under load" pattern already
+documented as expected behaviour. Cycle 1131's failure has the same
+endpoint and same check (`gateway metadata`) but a different, empty error
+message instead of a timeout string. That empty-message shape is new for
+ESTAT; the skill's existing note about ABS says an empty error message is
+itself the bug worth reporting if it recurs. Flagging it here for the same
+reason, one occurrence so far.
+
+**Recommended action:** no code change yet - one occurrence, already
+resolved, and plausibly explained by this run's own elevated-latency
+conditions to the region. Watch for the empty-message shape recurring on
+ESTAT across future runs; if it does, treat it as a gap in the gateway's
+`list_dataflows` error handling (something is failing without populating
+an error message) distinct from the already-understood timeout case.
+
+**Could not determine:** whether cycle 1131's empty error was a genuine
+gateway-side exception swallowed without a message, or a slow response
+that the gateway's error path renders as empty instead of as a timeout
+string. Could not independently probe the gateway's `list_dataflows` call
+itself to tell those apart, since its host is outside this routine's
+allowed network.
+
+## 2026-10-27T00:44Z - cycle 1126
+
+**Changed:** SBS recovered: `provider_down` -> `healthy`. All other eleven
+endpoints held `healthy` throughout; no contract assertion changed verdict.
+
+**Previous state:** newest state found across branches was on
+`claude/sleepy-dijkstra-9sj9tb`, cycle 1123 (2026-10-26T18:43Z). It recorded
+SBS `provider_down` (continuing an outage open since cycle 1107) and all
+other eleven endpoints `healthy`.
+
+**SBS - cycle saw:** `/api/history?hours=48` shows SBS `provider_down`
+continuously from cycle 1107 (2026-10-25T10:01Z) through cycle 1124
+(2026-10-26T20:01Z) - 18 consecutive cycles, about 34 hours, same failure
+shape throughout (gateway metadata `Error:` empty, gateway data timeout or
+transport error, direct metadata/data/json `ConnectTimeout` or
+`ConnectError`). At cycle 1125 (2026-10-26T22:01Z) every check passed, and
+cycle 1126 (2026-10-27T00:01:22Z, the current cycle) shows the same: all
+five checks ok with latencies of 160ms-1258ms, data checks returning real
+observation counts (19929 via gateway, 674 direct), and all fourteen
+contract assertions at verdict `ok`.
+
+**SBS - live recheck:** disagrees with the monitor's own cycle 1126 reading.
+Three separate `curl` attempts just now against
+`https://data-sdmx-disseminate.sbs.gov.ws/` (both the `/rest/dataflow/...`
+path and the `/v2/structure/...` path) all failed: the proxy's CONNECT
+tunnel to the host opens fine, but the TLS handshake itself fails with
+`Recv failure: Connection reset by peer` after 7-9 seconds, the same shape
+as `ws_closed_mid_exchange` reported by the agent proxy. Control requests
+to ECB and OECD over the same proxy, run back to back with the SBS
+attempts, both returned `200` in about 1 second, which rules out a
+network-wide problem on this session's side. So: the monitor's cycle 1126
+(started 2026-10-27T00:01:22Z, roughly 40 minutes before this recheck) saw
+SBS fully healthy with fast, substantive responses, but a live recheck
+~40 minutes later cannot complete a TLS handshake to the same host at all.
+
+**SBS - classification:** `healthy` per the monitor's own classification at
+cycles 1125 and 1126. The live recheck disagreement is not strong enough to
+override that: it is a single unconfirmed data point taken well after the
+monitor's own check, against a host with a documented history of
+connect-level failures, and could reflect a very short-lived blip on SBS's
+side rather than a reversal of the recovery.
+
+**SBS - history:** the recovery at cycle 1125 ends an outage that ran
+continuously from cycle 1107 through cycle 1124: 18 cycles, about 34 hours,
+the longest sustained failure this routine has recorded for SBS. Given the
+live-recheck disagreement just observed, SBS should be treated as actively
+flapping right now, not as cleanly resolved. Next run should re-confirm
+with its own live recheck before closing this out.
+
+**Recommended action:** keep watching closely. If the next cycle (1127,
+due around 2026-10-27T02:01Z) shows SBS failing again, treat this as a
+flap superimposed on the known chronic instability, not a new incident. If
+it stays healthy for several more cycles, this can be closed as resolved.
+
+**Could not determine:** whether the TLS resets seen in this run's live
+recheck reflect SBS actually going back down within the last 40 minutes, a
+transient blip on SBS's side that will not show up in the next cycle, or
+something specific to this session's outbound path to that one host (ruled
+out as a general proxy/network problem, but not fully ruled out as
+something host-specific on the egress side). The monitor's own next cycle
+is the only thing that can resolve this.
+
+## 2026-10-26T18:43Z - cycle 1123
+
+**Changed:** ECB flapped and recovered between runs: `healthy` -> `provider_down`
+at cycle 1121 (2026-10-26T14:01:22Z) -> `healthy` again at cycle 1122
+(2026-10-26T16:01:22Z), confirmed healthy through the current cycle 1123
+(2026-10-26T18:01:22Z). SBS stays `provider_down`, unchanged and not
+re-alerted this run (see below); all other ten endpoints held `healthy`
+throughout.
+
+**Previous state:** newest state found across branches was on
+`claude/sleepy-dijkstra-owuqqu`, cycle 1120 (2026-10-26T12:53Z). It recorded
+all twelve endpoints in the same status they held today except that ECB's
+cycle-1121 blip happened after that run and had not yet been seen.
+
+**ECB - cycle saw:** at cycle 1121, both checks that matter failed:
+`gateway metadata: Error:` (empty error message) and
+`direct metadata: ReadTimeout:`. By cycle 1122 both were passing again, and
+cycle 1123 shows "all checks passing".
+
+**ECB - live recheck:** `curl --max-time 30` against
+`https://data-api.ecb.europa.eu/service/dataflow/ECB` now returns `200` in
+about 1.0s, consistent with the monitor's own cycle 1122/1123 readings.
+Already resolved by the time this run looked.
+
+**ECB - classification:** `provider_down` per the monitor's own
+classification at cycle 1121 only (metadata failed on both the gateway and
+direct paths); back to `healthy` since. This is a single-cycle flap, not a
+sustained outage.
+
+**ECB - history:** new. ECB has been healthy on every cycle since it learned
+to retry `text/csv` for the SDMx-CSV 406 case (last known failure was the
+`HTTP 406 from provider` run that ended at cycle 43). This is the first ECB
+blip since then, and it is a different failure shape (empty-message gateway
+error plus a direct ReadTimeout, not a 406), so it is not a return of the
+old known issue.
+
+**ECB - recommended action:** none yet; watch for recurrence. The empty
+`gateway metadata: Error:` message is the same shape previously flagged for
+ABS at cycle 26 ("if this recurs, the empty message is itself the bug to
+report") - this is a second, independent occurrence of that same
+empty-error-message pattern, on a different endpoint. Worth tightening the
+gateway's error reporting so a future occurrence carries an actual message,
+but not urgent on its own since the cycle recovered on its own one cycle
+later.
+
+**ECB - could not determine:** whether the cycle-1121 failure was a
+transient provider hiccup, a brief gateway-side issue, or a symptom of
+whatever produces the empty-message `Error:` string. One data point is not
+enough to say.
+
+**SBS - status:** still `provider_down`, continuously from cycle 1107
+(2026-10-25T10:01Z) through cycle 1123 (2026-10-26T18:01Z) - 17 consecutive
+cycles, about 32 hours. Same failure shape as every prior cycle (gateway
+metadata `Error:` empty, gateway data timeout, direct metadata/data/json all
+`ConnectTimeout:`). This has not crossed the previous run's 48h
+re-escalation threshold and the shape has not changed, so per that run's own
+plan this is not re-alerted this cycle; it stays open as a known, unresolved
+outage.
+
+**Could not determine:** the root cause of either the ECB blip or the
+ongoing SBS outage on the provider side - this session can only observe
+connection and response behaviour, not what changed on their infrastructure.
+
+## 2026-10-26T12:53Z - cycle 1120
+
+**Changed:** nothing in status terms (all twelve endpoints hold the same
+status they held last run: SBS `provider_down`, everyone else `healthy`),
+but SBS has now crossed the 24-hour escalation checkpoint that the previous
+run explicitly set.
+
+**Previous state:** the newest state found across branches was on
+`claude/sleepy-dijkstra-l8uwdb`, cycle 1117 (2026-10-26T06:44Z), not yet
+merged into `main` (main's own `docs/monitor/triage-state.json` still sits
+at cycle 1111). That state recorded SBS `provider_down` and all other eleven
+endpoints `healthy`, with an open item: "escalation checkpoint set at 24h,
+around cycle 1119; not yet reached." It also recorded an ILO `provider_down`
+blip (Cloudflare 403 block) at cycle 1114, resolved by cycle 1115 and
+confirmed healthy since - already closed by that run, not re-reported here.
+
+**SBS - cycle saw:** `/api/history?hours=48` shows SBS `provider_down`
+continuously from cycle 1107 (2026-10-25T10:01:22Z) through the current
+cycle 1120 (2026-10-26T12:01:22Z) - 14 consecutive cycles, exactly 26 hours,
+no recovery at any point in between (checked cycles 1111 through 1120
+individually). All five checks still fail: gateway metadata `Error:`
+(empty), gateway data `tool call probe_data_url timed out after 60.0s`,
+direct metadata/data/json all `ConnectTimeout:`. Same failure shape as every
+prior cycle in this run of outages.
+
+**SBS - live recheck:** `curl --max-time 20` directly against
+`https://data-sdmx-disseminate.sbs.gov.ws/rest` from this session connected
+to the host (unlike the cycle 1111 run, which got a 502 from the proxy's
+CONNECT step) but the TLS/connection attempt itself failed after ~13.6s with
+no HTTP response (`http_code=000`). A control request to ECB over the same
+path returned promptly (`404` in 1.2s, expected for a bare path with no
+query). That rules out a session-wide network problem and confirms the
+failure sits with SBS, consistent with the monitor's own `ConnectTimeout`
+findings.
+
+**SBS - classification:** `provider_down` per the monitor's own
+classification, unchanged. No contract assertions ran this cycle for SBS
+(all twelve show `verdict: skipped`, correctly - nothing to adopt there.
+
+**SBS - history:** not flapping. A flat, continuous outage since cycle 1107.
+The previous run's own escalation plan ("if still down past 24h, treat as a
+multi-day SBS-side outage worth a human decision") set cycle ~1119
+(2026-10-26T10:01Z, the 24h mark) as the checkpoint. That checkpoint has now
+passed: the outage is at 26 hours and counting, two cycles past the trigger.
+
+**SBS - recommended action:** this is no longer a "watch and see" item. Per
+the previous run's own plan, this now warrants a human decision: whether to
+treat `data-sdmx-disseminate.sbs.gov.ws` as down indefinitely, contact SBS,
+or consider this provider degraded in the gateway's own configuration until
+it recovers.
+
+**SBS - could not determine:** the root cause on SBS's side (server outage,
+TLS misconfiguration, firewall change, etc.) - this session can only observe
+that connections do not complete, not why.
+
+**Other endpoints:** all eleven others (ABS, BIS, ECB, ESTAT, FBOS, ILO,
+IMF, OECD, SPC, STATSNZ, UNICEF) stayed `healthy` across every cycle from
+1111 through 1120, matching the state recorded at cycle 1117. No new
+flapping observed in the intervening cycles (1118, 1119).
+
+**Contracts:** `/api/contracts` reports zero entries in `changes`. No
+assertion verdict moved to `broken` or `capability_appeared` this cycle.
+
+## 2026-10-26T06:44Z - cycle 1117
+
+**Changed:** ILO `provider_down` -> `healthy`. SBS stays `provider_down`,
+unchanged in status but now 11 consecutive cycles / ~20 hours.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-almm69`, cycle
+1114, 2026-10-26T00:44Z) recorded ILO newly `provider_down` (all five checks
+HTTP 403, Cloudflare edge block) and SBS `provider_down` since cycle 1107.
+All other ten endpoints healthy.
+
+**ILO - cycle saw:** `/api/history?hours=48` shows ILO back to `healthy` at
+cycles 1115 (02:01Z) and 1116 (04:01Z), and still `healthy` at the current
+cycle 1117 (06:01Z) - all checks passing, no `failing` entries.
+
+**ILO - live recheck:** `curl` to `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+now returns HTTP 200, confirming the recovery live.
+
+**ILO - classification:** resolved. This confirms the previous run's
+prediction: the cycle 1114 block was a transient Cloudflare edge challenge
+(403 with `cf-mbm` cookie signature), not a lasting provider or gateway
+problem. It recovered within one cycle (by 1115), well inside the "2-3
+cycles" window the previous run set before treating it like SBS.
+
+**ILO - history:** new failure at cycle 1114, resolved by cycle 1115. One
+cycle of downtime. Distinct from ILO's earlier partial flaps at cycles 1102
+and 1108 (both single-cycle `degraded` states); this was the first full
+`provider_down` for ILO, and it still cleared in one cycle.
+
+**ILO - recommended action:** none. Treat as closed unless it recurs.
+
+**SBS - cycle saw:** `provider_down` continuously from cycle 1107
+(2026-10-25T10:01Z) through cycle 1117 (2026-10-26T06:01Z) - 11 consecutive
+cycles, ~20 hours. Error signature at the two most recent cycles (1115,
+1116, 1117) is a mix of `ConnectTimeout` on the direct paths and, at 1117,
+"Network or transport error - provider unreachable" on the gateway data
+check.
+
+**SBS - live recheck:** `curl -v` to
+`https://data-sdmx-disseminate.sbs.gov.ws/rest/dataflow/SBS/all/latest`
+completed the proxy CONNECT tunnel (`200 Connection Established`) and
+started a TLS handshake, which then failed with "Recv failure: Connection
+reset by peer" after about 13 seconds - the same shape as the previous
+run's recheck. A control request to ECB (`data-api.ecb.europa.eu`) over the
+same proxy succeeded with HTTP 200 in under a second, ruling out a
+session-side network problem.
+
+**SBS - classification:** `provider_down` per the monitor. Still
+provider-side: the proxy reaches the host and begins a TLS handshake, which
+the remote end then resets, consistent with the monitor's own
+`ConnectTimeout` findings rather than a DNS or local network fault.
+
+**SBS - history:** unbroken `provider_down` since cycle 1107, now 11 cycles
+/ 20 hours. Not flapping - flat continuous failure. The previous run set an
+escalation checkpoint at 24 hours (around cycle 1119, ~2026-10-26T10:01Z);
+that point has not yet been reached.
+
+**SBS - recommended action:** no new action this run; already escalated as
+a real outage in the cycle 1111 entry. Re-check at or after cycle 1119. If
+still down at 24h+, this is a multi-day SBS-side outage worth a human
+decision on whether to keep probing it at full frequency.
+
+**SBS - could not determine:** whether the TLS reset originates at the SBS
+origin server or at an intermediate edge/CDN in front of
+`data-sdmx-disseminate.sbs.gov.ws`; this session has no way to inspect SBS's
+own infrastructure.
+
+**Contracts:** one `changes` entry, ILO `encoding:structure_xml` Content-Type
+parameter order flipped (`charset` and `version` swapped), verdict stays
+`ok` on both sides - this is the known cosmetic flip already listed as an
+architectural fact, not a new incident. STATSNZ `auth:listing` remains
+`capability_appeared` (first seen cycle 60), still open, not re-reported.
+No assertion is `broken`.
+
+**Could not determine:** nothing beyond the SBS TLS-reset origin noted
+above. All other ten endpoints are confirmed healthy both by the monitor
+and, for ILO, by live recheck.
+
+## 2026-10-26T00:44Z - cycle 1114
+
+**Changed:** ILO healthy -> `provider_down` (new at cycle 1114). SBS stays
+`provider_down`, now 8 cycles / 16 hours, with a shift in the underlying
+error worth noting. All other ten endpoints healthy, unchanged.
+
+**Previous state:** last run (this branch, cycle 1111, 2026-10-25T18:43Z)
+recorded SBS `provider_down` and all other eleven endpoints healthy,
+including ILO.
+
+**ILO - cycle saw:** at cycle 1114 (started 2026-10-26T00:01:22Z), all five
+checks fail: gateway metadata `403 Forbidden` from
+`sdmx.ilo.org/rest/dataflow/ILO/all/latest`, gateway data `HTTP 403 from
+provider`, direct metadata/data/json all `HTTP 403`. `/api/contracts`
+`changes` confirms it: all twelve ILO contract assertions flipped to `403`
+this cycle (`auth:listing`, `references:*`, `dialect:sdmx3`,
+`errors:missing_artefact`, `encoding:structure_xml`,
+`constraint:availableconstraint`), every one marked `broken` or `skipped`.
+This is a full site block, not one check among many.
+
+**ILO - live recheck:** reproduced live. `curl -D -` to
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` returns `HTTP/2 403`
+with `server: cloudflare` and an ILO `__cf_bm` cookie, i.e. a Cloudflare bot/WAF
+block at the edge, not a timeout or DNS failure. A control request to ECB
+over the same proxy returned `200`, so this is not this session's network
+policy.
+
+**ILO - classification:** `provider_down` per the monitor (metadata fails
+on both gateway and direct paths). Confirmed theirs, not ours: the gateway
+code did nothing differently this cycle, the provider's edge is rejecting
+the requests outright.
+
+**ILO - new or chronic:** new as of this cycle. ILO has flapped twice in
+the preceding days (`degraded` at cycle 1102: direct metadata+json only,
+403, recovered next cycle; `degraded` at cycle 1108: direct metadata only,
+503, recovered next cycle) but both were partial and one-cycle. This is the
+first time every path including gateway has gone down together, and the
+block looks like a Cloudflare challenge rather than an application error.
+
+**ILO - recommended action:** watch the next cycle. If it clears on its own
+like the two recent degraded blips, this was a transient Cloudflare
+challenge; if it persists past 2-3 cycles, treat it the same way SBS was
+escalated (sustained failure, not noise).
+
+**ILO - could not determine:** whether the block is IP-based (affecting
+this gateway's egress specifically) or a broader rate limit/WAF rule change
+on ILO's side; whether it will clear on the next cycle.
+
+**SBS - cycle saw:** `/api/history?hours=48` shows SBS `provider_down`
+continuously from cycle 1107 (10:01Z) through cycle 1114 (00:01Z on
+2026-10-26) - 8 consecutive cycles, 16 hours. The failure *shape* changed
+partway through: cycles 1107-1112 showed `[Errno -5] No address associated
+with hostname` (DNS failure) on all five checks; cycles 1113 and 1114 show
+`ConnectTimeout` / a gateway probe timing out at 60s instead. Same overall
+`provider_down` status, but the underlying error moved from DNS resolution
+to a connection timeout.
+
+**SBS - live recheck:** this time a live check was possible, unlike the
+last two runs. `curl -v` to
+`https://data-sdmx-disseminate.sbs.gov.ws/rest/dataflow` now gets past this
+session's proxy (`CONNECT` succeeds, `200 Connection Established`,
+previously a `502` policy denial) and reaches a TLS handshake, which then
+resets after about 13 seconds (`Recv failure: Connection reset by peer`).
+This lines up with the monitor's own shift to `ConnectTimeout` at cycles
+1113-1114 and confirms the host is reachable from this network now but not
+answering - consistent with a genuine provider-side outage, not a network
+policy gap on our end anymore.
+
+**SBS - classification:** still `provider_down`, still theirs. The
+previous run's escalation (treat as real outage past cycle 1109) stands and
+is now at 8 cycles / 16 hours.
+
+**SBS - new or chronic:** chronic, unresolved since cycle 1107, with the
+error signature evolving from DNS failure to TLS/connect timeout. No
+recovery yet.
+
+**SBS - recommended action:** keep watching; no action possible from this
+routine (read-only, and `/api/refresh` is never called). Re-escalate if it
+passes 24h (would be cycle ~1119, 2026-10-26T10:01Z).
+
+**SBS - could not determine:** the ultimate cause (DNS outage that evolved
+into a server-side hang, versus two separate unrelated faults); whether
+sbs.gov.ws infrastructure is undergoing maintenance.
+
+**ESTAT - noted, not alerted:** cycle 1113 showed `gateway_issue`
+(`list_dataflows timed out after 60.0s`), recovered by cycle 1114
+(`healthy`, gateway metadata latency back down to 5018ms on a successful
+retry, attempts=2). This is the known "ESTAT list_dataflows under load"
+flap the skill documents as working-as-designed, and it also confirms the
+climbing-latency open item from the last three runs (48134ms -> 48573ms ->
+52965ms -> 55119ms) was heading toward exactly this outcome. Treated as
+resolved on arrival, per the flapping rule; not re-alerted.
+
+**Everything else:** all other nine endpoints (ABS, BIS, ECB, FBOS, IMF,
+OECD, SPC, STATSNZ, UNICEF) healthy and unchanged from cycle 1111. STATSNZ
+`auth:listing` `capability_appeared` is still present, no new change.
+Architectural facts (ILO `/availableconstraint/` 500 outside this incident,
+ESTAT no constraint support, BIS/ILO/IMF `references:contentconstraint`
+`ignored`) unchanged and not re-reported.
 
 ## 2026-10-25T18:43Z - cycle 1111
 
@@ -1298,6 +7812,135 @@ with no status change from the previous run.
 window, a deploy, or an unannounced outage - IMF publishes no status page
 this routine has access to.
 
+## 2026-10-23T18:43Z - cycle 1087
+
+**Changed:** ABS `gateway_issue` -> `healthy` (resolved).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-1bqtoe`, cycle
+1084, 2026-10-23T12:45Z) recorded ABS `gateway_issue` at cycle 1084: gateway
+metadata check failing with `Error: ` (empty message), direct path and all
+contract rows clean. That run flagged the empty error message as the bug to
+report if it recurred, named `tools/sdmx_tools.py:210` (bare except returning
+`str(e)` when empty) surfaced via `main_server.py:477`, and recommended
+watching the next cycle.
+
+**Cycle saw (this run):** `/api/history?hours=48` for ABS shows
+`gateway_issue` with `failing: ["gateway metadata: Error: "]` at cycles 1083
+(10:01Z), 1084 (12:01Z, previously reported) and 1085 (14:01Z) -> three
+consecutive cycles, 4 hours. Cycle 1086 (16:01Z) and cycle 1087 (18:01Z,
+current) are both `healthy` with an empty `failing` list. No other endpoint
+in `series` showed a non-healthy status at any cycle from 1082 through 1087.
+
+**Live recheck:** `/api/status` at cycle 1087 (finished 18:02:16Z, run read
+at 18:42Z) shows ABS `healthy`, "all checks passing", gateway metadata
+latency 1038ms, gateway data 2619ms, no errors on any of the five checks.
+The gateway host itself is not on this environment's allowed network list,
+so the gateway path could not be re-probed independently; the monitor's own
+cycle, less than 45 minutes old, is the recheck.
+
+**Classification:** provider/gateway-side and transient -- same failure
+signature as cycle 1083, cleared on its own by cycle 1086 and has held clean
+for two further cycles since. The empty-error-message bug at
+`tools/sdmx_tools.py:210` did not recur with a non-empty message this time
+either, so there is still nothing new to fix in our code beyond the standing
+recommendation to make that except clause report the actual error type when
+`str(e)` is empty.
+
+**History:** new as of cycle 1083 (first seen last run), resolved as of
+cycle 1086; no further flapping through 1087.
+
+**Other checks this run:** `/healthz` 200, `stale: false`, `gateway_up:
+true`. `/api/contracts` `changes` array empty; no assertion anywhere in the
+matrix carries `verdict: broken`. BIS/ILO/IMF `references:contentconstraint`
+still read `ignored` (architectural fact, not an incident). STATSNZ
+`auth:listing` still shows `capability_appeared` (unchanged since cycle 60,
+not re-reported). ESTAT `list_dataflows` gateway metadata latency is
+48794ms at cycle 1087, down from 53895ms at cycle 1084 (and close to the
+48599-50031ms range seen at cycles 1072-1081) -- fluctuating, not a
+sustained climb toward the 60s deadline; still worth watching but not an
+incident. 92 `claude/` triage branches on origin before this run's push, up
+from 91 last run; still above the 20 the skill flags for pruning, not
+actioned by this read-only routine.
+
+**Could not determine:** nothing withheld this run; the monitor answered
+every call and the finding above is fully confirmed by two independent
+sources (history series and a sub-hour-old live cycle).
+
+## 2026-10-23T12:45Z - cycle 1084
+
+**Changed:** ABS `healthy` -> `gateway_issue` (ongoing). ECB contract
+`references:none` and `references:parents` went `ok` -> `broken` (already
+cleared by live recheck).
+
+**Previous state:** last run (this same branch, cycle 1081, 2026-10-23T06:43Z)
+recorded all 12 endpoints `healthy`, no broken contracts.
+
+**Cycle saw (ABS):** `/api/history?hours=48` shows ABS `gateway_issue` first
+at cycle 1083 (10:01Z) and still `gateway_issue` at cycle 1084 (12:01Z,
+current) -- two consecutive cycles. The failing check both times is
+`gateway metadata: Error: ` -- the error string after "Error: " is empty.
+Direct path (metadata/data/json) and all 14 ABS contract rows are clean both
+cycles; gateway data check also passes. `/api/status` reason: "direct path
+OK; gateway path failing."
+
+**Live recheck (ABS):** the gateway host
+(`sdmx-mcp-gateway-production.up.railway.app`) is not on this environment's
+allowed network list, so the gateway path itself cannot be re-probed directly
+from here -- that is a configuration gap in this routine, not evidence either
+way about ABS. Direct provider recheck: `GET
+https://data.api.abs.gov.au/rest/dataflow/ABS/all/latest?references=none&detail=allstubs`
+returned 200 in 16.8s (slower than the ~300ms seen in-cycle, but still well
+inside timeout and still a success). The provider side is not the problem.
+
+**Classification:** `gateway_issue` -- ours, not the provider's. Likely code
+site: `tools/sdmx_tools.py` `list_dataflows_impl`, the bare `except Exception
+as e: return {"error": str(e), ...}` at line 210, surfaced by
+`main_server.py:477` as `next_step=f"Error: {result['error']}"`. When the
+caught exception's `str()` is empty, the message comes out as just "Error: ".
+This is exactly the failure mode already on record (cycle 26, see the
+skill's architectural notes): "If this recurs, the empty message is itself
+the bug to report." It has recurred, and this time it has held for two
+cycles instead of clearing within one.
+
+**History:** new as of cycle 1083; not flapping (no healthy cycle in
+between); first seen for ABS specifically, though the empty-error shape is a
+known recurring bug class.
+
+**Cycle saw (ECB):** `/api/contracts` `changes` for cycle 1084: ECB
+`auth:listing` 200 -> 504, `references:none` 200 -> 504 (`broken`),
+`references:parents` 200 -> 504 (`broken`). `/api/status` marks ECB
+`degraded`: "API contract broken: references:none, references:parents."
+Note `/api/history`'s per-cycle endpoint-status series still shows ECB
+`healthy` with an empty `failing` list at cycle 1084 -- the basic
+gateway/direct health checks passed; only the separate contract sweep hit the
+504s.
+
+**Live recheck (ECB):** `GET
+https://data-api.ecb.europa.eu/service/dataflow/ECB/EXR/latest?references=none&detail=allstubs`
+-> 200 in 0.93s. Same URL with `references=parents` -> 200 in 1.01s. Both
+clean, well under any timeout. Disagrees with the cycle-time 504s: this was
+transient, already cleared.
+
+**Classification:** provider-side and transient. ECB is not back to being a
+known failure (per the skill note that ECB stopped being one after the 406
+fix); this was a one-cycle timeout burst that cleared on its own.
+
+**Rule out network:** OECD direct (`sdmx.oecd.org`) answered 200 in 0.7s and
+ABS direct answered 200 (slow but fine) during the same recheck window, so
+this routine's own network path is not the common cause of either finding.
+
+**Could not determine:** whether ABS's empty-error gateway failure will
+clear on the next cycle like the ILO 403 did, or will persist like a real
+regression; whether the ECB 504 burst was ECB-side load or a gateway-side
+timeout under the gateway's own call budget, since the gateway path itself
+could not be re-probed from this environment.
+
+**Recommended action:** watch ABS gateway metadata through the next 1-2
+cycles. If "Error: " (empty) keeps recurring, it is worth adding a non-empty
+fallback message at `tools/sdmx_tools.py:210` (e.g. `str(e) or
+repr(e)`) so the next occurrence is diagnosable without a live recheck. No
+action needed for ECB; already resolved.
+
 ## 2026-10-23T06:43Z - cycle 1081
 
 **Changed:** ILO `gateway_issue` -> `healthy` (resolved).
@@ -1346,6 +7989,101 @@ rows across every endpoint matched their known architectural baseline (ILO
 **Could not determine:** the exact proximate cause of the 403 at ILO's end
 (rate limiting vs. transient edge/WAF block); the monitor gives no body or
 header detail beyond the error string, and ILO's side is opaque to us here.
+
+## 2026-10-23T00:43Z - cycle 1078
+
+**Changed:** ILO healthy -> `gateway_issue` (gateway metadata and gateway data checks both failing; direct path OK).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-t7iz49`, cycle
+1075, 2026-10-22T18:42Z) recorded all 12 endpoints healthy.
+
+**Cycle saw:** at cycle 1078 (started 2026-10-23T00:01:22Z), ILO's gateway
+metadata check failed with `Client error '403 Forbidden' for url
+'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'` (1108ms, 2 attempts),
+and the gateway data check failed with `probe status: error; HTTP 403 from
+provider.` (912ms, 2 attempts, 0 observations). The three direct-path checks
+(metadata, data, json) all returned `ok: true` / HTTP 200 at the same cycle.
+All 12 ILO contract-assertion rows for this cycle (`auth:listing`,
+`references:*`, `encoding:structure_xml`, `dialect:sdmx3`,
+`errors:missing_artefact`, `constraint:availableconstraint`) read `ok` or the
+already-known `ignored`/`deviates` verdicts, with no 403s among them.
+
+**Live recheck:** called `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+directly just now, the same URL the failing gateway check hit, 5 times in a
+row (plain, with the gateway's `Accept:
+application/vnd.sdmx.structure+xml;version=2.1` header, and 3 bare retries):
+every call came back HTTP 200. The disagreement between the cycle's 403s and
+this recheck's clean 200s means transient.
+
+**Classification:** `gateway_issue` by the monitor's vocabulary for this
+cycle (direct path OK, gateway path failing), which would normally mean ours
+to fix. But only the two ILO gateway health checks hit 403, not the 12
+contract-assertion rows against the same provider in the same cycle, and the
+live recheck is clean now. That pattern -- a narrow, fast-clearing 403 against
+one or two specific calls while sibling checks against the same provider in
+the same cycle stay clean -- matches the provider-side rate-limit/bot-
+protection shape already seen for ILO: HTTP 403 on direct data/json at cycle
+32 (recovered), and all seven `references:*` contract assertions 200 -> 403
+and back at cycle 1066 (recorded 2026-10-22T00:43Z, also judged transient).
+This is very likely the same thing again, not a new gateway bug, but it is
+reported here rather than suppressed because the monitor's own classifier
+still says `gateway_issue` for this cycle and the rule in this skill is to
+adopt that classification, not recompute it.
+
+**History:** new as of cycle 1078 (the newest cycle available); every cycle
+1055-1077 in the last 48 hours shows ILO `healthy`. No subsequent cycle
+exists yet to confirm recovery on the monitor's own schedule; the live
+recheck is the only recovery evidence so far.
+
+**Recommended action:** no code change. If cycle 1078's 403 is still present
+or recurs at the next cycle (expected ~02:01Z), escalate: that would mean the
+gateway's `ILO/all/latest` listing call is hitting something load-bearing
+(e.g. a Cloudflare rule keyed on request pattern) that the direct-path checks
+and contract probes don't trigger, which would start to look like a real
+`gateway_issue` rather than a passing rate-limit blip.
+
+**Could not determine:** the exact trigger for the 403 (no response body or
+`cf-ray`/rate-limit headers from the failing cycle were captured by the
+monitor to compare against this recheck's headers); whether the gateway's
+retry-on-403 behavior (if any) for this call path differs from its behavior
+for the `references:*` contract probes, which is why the contract rows stayed
+clean while the two gateway health checks didn't.
+
+## 2026-10-22T06:44Z - cycle 1069
+
+**Changed:** ILO `degraded` -> `healthy`, confirmed recovered.
+
+**Previous state:** this branch's own last run (cycle 1066, 2026-10-22T00:43Z)
+recorded ILO `degraded` on the `references:*` contract 403s and flagged it
+open, to watch and escalate only if still broken.
+
+**Cycle saw:** at cycle 1069 (started 2026-10-22T06:01:22Z) all seven
+`references:*` assertions against ILO read `ok`/`ignored` as expected
+(`references:all/children/descendants/none/parents/parentsandsiblings` ->
+`ok`, `references:contentconstraint` -> `ignored`, matching the long-standing
+architectural fact). `/api/contracts` `changes` is empty: no new transition
+this cycle. The intervening cycles (1067, 1068) also show ILO `healthy` in
+`/api/history`, and the contract 403s left no trace there either, since that
+series tracks health checks rather than contract assertions.
+
+**Live recheck:** called ILO directly just now (2026-10-22T06:44Z, about 43
+minutes after cycle 1069 finished) with the same `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT?references=<value>`
+shape for all seven values: every one came back `200`.
+
+**Classification:** recovered. Confirms the cycle-1066 read that this was a
+transient rejection (plausible Cloudflare rate-limit/bot-protection reaction
+to the probe's rapid seven-request burst), not ILO withdrawing
+`references=all` support. No gateway-side action needed.
+
+**History:** broken for one cycle only (1066); healthy/ok at every cycle
+before and since, through 1069.
+
+**Recommended action:** none. Close the open item from cycle 1066.
+
+**Could not determine:** the exact cause of the 403 burst at cycle 1066
+(ILO gives no error body distinguishing rate-limiting from other rejections),
+but it is now moot since the behaviour has not recurred.
 
 ## 2026-10-22T00:43Z - cycle 1066
 
@@ -1449,6 +8187,172 @@ not a new change. No `broken` assertions. `stale` is false, `gateway_up` is
 true. Branch count: 87 `claude/` branches on origin before this run's push
 (will become 88 after), still above the 20 the skill flags for pruning; not
 actioned by this read-only routine.
+
+## 2026-10-20T06:45Z - cycle 1045
+
+**Changed:** ECB flapping confirmed recurring, then recovered on checks (contract still intermittently broken).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-wro2gx`, cycle
+1042, 2026-10-20T00:44Z) recorded ECB `degraded` and set a watch condition:
+if cycle 1043 or 1044 showed the same direct-path timeout shape, treat it as
+a real recurring slowdown rather than a one-off.
+
+**Cycle saw:** it recurred, with a different shape each time. `/api/history`
+shows ECB `degraded` at 1042 (`direct data: HTTP 504`), `gateway_issue` at
+1043 and 1044 (`gateway data: probe status: error; HTTP 504 from provider`),
+and `healthy` again at 1045. Pulling the contract matrix for each cycle shows
+four different assertions breaking in turn rather than one recurring
+assertion: `errors:missing_artefact` and `references:none` broken at 1042
+(both 504), both recovered to `ok` at 1043, then `references:descendants` and
+`references:parentsandsiblings` broken at 1044 (both 504), both recovered at
+1045, but `errors:missing_artefact` broke again at 1045 (404 -> 504,
+10169ms) and `references:descendants` came back `skipped` with a
+`ReadTimeout` at 30002ms. The raw gateway/direct check rows for 1043-1044 show
+the gateway's `data` probe timing out after 2 attempts (~10.7s) while the
+direct probe on the same URL succeeded within the same cycle, both times.
+
+**Live recheck:** ~15 minutes after cycle 1045, `errors:missing_artefact`
+(`GET /service/dataflow/ECB/NONEXISTENT_XYZ_2026/latest`) returned `HTTP 404`
+in 0.8s, and `references:descendants` and `references:parentsandsiblings` on
+`EXR` both returned `HTTP 200` in under 1s. All three match baseline now. All
+eleven other providers stayed `healthy` through every cycle in this window
+(1038-1045), ruling out a network problem on this routine's own egress.
+
+**Classification:** mixed across cycles, adopting the monitor's own labels.
+1042 `degraded` (provider-side: direct path timed out, nothing points at a
+gateway bug). 1043-1044 `gateway_issue` (by the vocabulary this means
+"ours"), but the check's own error text says `HTTP 504 from provider` and the
+direct probe against the identical URL succeeded in the same cycle window, so
+this reads as ECB being slow specifically on the gateway's request path
+rather than a code bug in the gateway -- worth a closer look at
+`monitor/checks_gateway.py::gateway_data_check` (calls the gateway's
+`probe_data_url` tool) only if this recurs with the gateway failing while
+direct also fails, which has not happened yet. 1045 is back to `healthy` on
+checks, but `errors:missing_artefact` broke again, so this is not fully
+resolved, only no longer failing enough to redden the endpoint.
+
+**History:** new as of cycle 1042 (first occurrence of this 504/timeout
+shape after 23 consecutive healthy cycles); now four cycles deep (1042-1045)
+with every cycle showing at least one ECB check or contract assertion
+failing with a 504 or timeout, each time on a different specific check, then
+recovering by the next or following cycle. This is now a confirmed recurring
+pattern, not the one-off flagged at cycle 1042.
+
+**Recommended action:** keep watching rather than filing against our own
+code. Nothing here points at a gateway defect: every failure has been a slow
+or erroring response from ECB itself on calls that succeed moments later on
+live recheck, across checks, direct probes, and contract probes alike.
+Escalate the classification if a live recheck ever fails to recover, or if
+the gateway and direct paths fail together in the same cycle (that would
+rule out "just ECB being slow on one path this instant").
+
+**Could not determine:** whether this is a new chronic intermittent-slowness
+pattern at ECB that will keep recurring every few cycles, or a multi-day
+blip that will stop on its own; four cycles is not enough history to tell
+either way.
+
+## 2026-10-20T00:44Z - cycle 1042
+
+**Changed:** ECB healthy -> degraded.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-qhuqkq`, cycle
+1039, 2026-10-19T18:43Z) recorded all twelve endpoints healthy. `/api/history`
+confirms ECB was healthy with no failing checks across every cycle from 1019
+through 1041 (23 consecutive two-hour cycles).
+
+**Cycle saw:** at cycle 1042 (started 2026-10-20T00:01:22Z), ECB direct data
+failed with `HTTP 504` after 10828ms and 2 attempts. Two contract assertions
+flipped to `broken`: `errors:missing_artefact` (expected 404, observed 504,
+10175ms) and `references:none` (expected 200, observed 504, 10183ms). Several
+other ECB checks on the same cycle that did succeed show unusually high
+latency for this endpoint: gateway data 15596ms (2 attempts), direct
+metadata 942ms (2 attempts), `references:descendants` 15111ms,
+`references:parents` 12787ms. Gateway data, gateway metadata and direct
+metadata all stayed `ok`.
+
+**Live recheck:** ~40 minutes after the cycle, direct data returned
+`HTTP 200` in 1.18s, `errors:missing_artefact` returned `HTTP 404` in 0.87s
+(expected), and `references:none` returned `HTTP 200` in 0.88s (expected).
+All three now match the long-standing baseline. A sanity check against OECD's
+endpoint in the same run also returned promptly, ruling out a network problem
+on this routine's own egress.
+
+**Classification:** `degraded`, provider-side. The gateway's own data path
+succeeded (slowly, on retry), and only ECB's direct path timed out across
+several unrelated checks in the same cycle window; nothing points at a
+gateway bug. This is a different failure shape from the HTTP 406 issue noted
+as resolved in this file's history (that one was a content-negotiation
+mismatch, not a timeout), so it is new, not a recurrence of an old known
+issue.
+
+**History:** new as of cycle 1042; ECB had been healthy for the preceding 23
+cycles (1019-1041), and the skill's own notes say ECB has had no open known
+failure since the 406 issue was fixed. This is the first occurrence of this
+504/timeout shape seen by this routine.
+
+**Recommended action:** watch the next one or two cycles (due ~02:01Z and
+~04:01Z). A single isolated slow cycle at a major provider is not yet a
+pattern; if cycle 1043 or 1044 shows the same direct-path timeout, treat it
+as a real, recurring ECB-side slowdown rather than a one-off.
+
+**Could not determine:** whether the slowness at cycle 1042 was a brief
+provider-side blip (consistent with the live recheck recovering fully) or an
+early sign of a longer degradation that has not yet recurred.
+
+## 2026-10-19T12:44Z - cycle 1036
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy`, a flap that
+started and resolved entirely between runs.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-vddapk`, cycle
+1033, 2026-10-19T06:44Z) recorded all twelve endpoints `healthy`, ESTAT
+included. `/api/history` confirms ESTAT `healthy` at cycles 1033 and
+unchanged back through 1030, so this is new as of cycle 1034, not a
+continuation of anything already flagged.
+
+**Cycle saw:** `/api/history` shows ESTAT at cycle 1034
+(2026-10-19T08:01:22Z): `gateway metadata: tool call list_dataflows timed
+out after 60.0s`. Gateway data and both direct checks (metadata, data)
+stayed healthy; direct json is permanently skipped for ESTAT (Eurostat
+returns 406 for SDMx-JSON, not a failure). Cycles 1035 and 1036
+(10:01:22Z, 12:01:22Z) both read back to fully healthy, no failing checks.
+No other endpoint changed status across 1034-1036. `/api/contracts`
+`changes` shows only the long-standing cosmetic ABS
+`encoding:structure_xml` charset/version parameter-order flip (verdict
+stays `ok`, already a documented architectural fact, not new). The only
+non-`ok` contract verdict anywhere is the long-standing STATSNZ
+`auth:listing` `capability_appeared` (open since cycle 60, unchanged,
+not a new event). `stale` false, `gateway_up` true throughout.
+
+**Live recheck:** direct `GET
+https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`
+just now took 28.9s and returned HTTP 200. The current cycle (1036) itself
+recorded the gateway metadata check for ESTAT at 54461ms, close to the 60s
+deadline again even though it passed. Both observations are consistent
+with the provider being genuinely slow to list dataflows under load right
+now, not with a hard failure.
+
+**Classification:** `gateway_issue` (direct path OK, gateway path failing)
+-> ours per `monitor/derive.py`, but this specific shape (`list_dataflows`
+timing out at the monitor's own 60s deadline) is the long-documented,
+expected pattern: "our own call deadline firing, working as designed."
+This is the 37th recorded occurrence (36th was cycle 749, resolved by 750,
+reported in the cycle 751 entry).
+
+**History:** new-since-last-run event, already closed. The `gateway_issue`
+lasted exactly one cycle (1034 only), then two consecutive healthy cycles
+(1035, 1036).
+
+**Recommended action:** none. Matches the well-established, self-resolving
+pattern; no code change needed from this read-only routine. Continue
+watching for a 38th occurrence, and for whether the metadata latency
+trend (54.5s at cycle 1036, close to the deadline on a cycle that still
+passed) means timeouts are becoming more frequent rather than isolated.
+
+**Could not determine:** the provider-side cause of the slow listing
+response (Eurostat gives no detail beyond the timeout); whether the
+near-miss latency at cycle 1036 is noise or an early sign of a shorter
+margin to the 60s deadline going forward.
 
 ## 2026-10-19T06:44Z - cycle 1033
 
@@ -1555,6 +8459,97 @@ from a different network than the monitor, so it cannot confirm what the
 monitor's own IP would see right now, only that the provider itself is
 serving normal responses to *some* clients.
 
+## 2026-10-17T06:43Z - cycle 1009
+
+**Changed:** ILO `provider_down` -> healthy, resolved.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-rgjd39`, cycle
+1006, 2026-10-17T00:43Z) saw ILO flip to `provider_down` at cycle 1006 (HTTP
+403 on gateway metadata, gateway data, and direct metadata) and flagged it as
+an open item to watch, expecting recovery by cycle 1007 based on the
+cycle-32 ILO-403 precedent.
+
+**Cycle saw:** `/api/history` shows ILO back to `healthy` with no failing
+checks at cycle 1007 (2026-10-17T02:01Z) and has stayed healthy through
+cycles 1008 and 1009 (2026-10-17T06:01Z). All other 11 endpoints stayed
+`healthy` across cycles 1004-1009, no flapping.
+
+**Live recheck:** direct `GET /rest/dataflow/ILO/all/latest` against
+`sdmx.ilo.org` now returns HTTP 200 in 2.7s, confirming the cycle-1009 result.
+
+**Classification:** provider-side, self-resolved (`provider_down` -> healthy);
+nothing to fix in our code. Matches the precedent of prior ILO 403 blips
+(cycles 32, 967, 973, 988) which have all self-resolved within 1-2 cycles.
+
+**History:** closed. No further action; the open item from the previous run
+is resolved.
+
+**Contracts:** one change in `/api/contracts`: ABS `encoding:structure_xml`
+Content-Type header parameter order flipped (`version=2.1; charset=utf-8` ->
+`charset=utf-8; version=2.1`), verdict stayed `ok`. This is the known
+cosmetic flip already recorded as an architectural fact in prior runs'
+open items, not a new finding.
+
+**Could not determine:** nothing outstanding; monitor and gateway were both
+reachable throughout this run.
+
+## 2026-10-17T00:43Z - cycle 1006
+
+**Changed:** ILO healthy -> `provider_down`.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-rgjd39`, cycle
+1003, 2026-10-16T18:43Z) recorded ILO `healthy`.
+
+**Cycle saw (1004-1006, 2026-10-16T20:01Z through 2026-10-17T00:01Z):**
+`/api/history` shows ILO `healthy` at cycles 1004 and 1005, then
+`provider_down` at cycle 1006 only, with: gateway metadata `Client error
+'403 Forbidden' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`,
+gateway data `probe status: error; HTTP 403 from provider`, direct metadata
+`HTTP 403`. `/api/contracts` shows seven ILO assertions changed in the same
+cycle: `constraint:availableconstraint` `500 -> 403` (verdict `broken`),
+`references:none`, `references:children`, `references:parents`,
+`references:parentsandsiblings`, and `references:contentconstraint` all
+`200 -> 403` (verdict `broken`), and `encoding:structure_xml` skipped once
+the probe stopped getting past the 403.
+
+**Live recheck (2026-10-17T00:43Z):** `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` direct from this session
+returns `200` with a well-formed structure message. Two other provider
+hosts (ECB, OECD) answered `200` in the same minute, so this session's
+network is not broken generally, and a second direct request to the same
+ILO URL also returned `200` immediately after the first. The cycle's 403
+and this recheck's 200 disagree.
+
+**Classification:** `provider_down` per `monitor/derive.py` (metadata
+failing on both gateway and direct paths) at the time of the cycle 1006
+probe. The disagreement with the live recheck points to a transient
+provider-side block rather than a lasting outage. This is not one of the
+documented ILO architectural facts (`/availableconstraint/` 500,
+`references:contentconstraint` reads `ignored`) -- a 403 on the base
+dataflow metadata call itself is a different failure shape. It does match
+the precedent already on record: "ILO: HTTP 403 on direct data and json at
+cycle 32, recovered."
+
+**History:** new as of cycle 1006; ILO was healthy for all 22 prior cycles
+in the available 48-hour window (984-1005). One other ILO 403 flap is on
+record, at cycle 32, which recovered.
+
+**Recommended action:** no action beyond watching cycle 1007. The live
+recheck already shows the provider answering normally minutes after the
+cycle; if 1007 also comes back healthy this is confirmed as a repeat of the
+cycle-32 shape.
+
+**Could not determine:** what caused ILO to return 403 specifically at
+00:01Z -- rate limiting, a transient WAF rule, or a brief provider-side
+outage are all consistent with a block that cleared within the hour.
+
+**Also in this cycle:** FBOS, reported `provider_down` as of the cycle 1003
+entry above, is `healthy` at cycles 1004, 1005, and 1006 -- it cleared at
+cycle 1004, one cycle after the 1003 entry was written. Total duration was
+two cycles (4 hours), longer than the single-cycle cycle-50 precedent but
+now resolved cleanly with no residual effect. No further action needed;
+recorded here so the resolution is not lost.
+
 ## 2026-10-16T18:43Z - cycle 1003
 
 **Changed:** FBOS healthy -> `provider_down`.
@@ -1655,6 +8650,760 @@ is no longer a known failure.
 **Could not determine:** the exact cycle the 504 first appeared in (998 or
 999) -- the `changes` array only carries a was/now pair against the
 immediately preceding check, not a timestamp.
+
+## 2026-10-16T06:44Z - cycle 997
+
+**Changed:** ABS `healthy` -> `gateway_issue` -> `healthy` (flapped and recovered
+between runs).
+
+**Previous state:** last run's state (branch `claude/sleepy-dijkstra-hsbs1s`,
+cycle 994, 2026-10-16T00:43Z) had all 12 endpoints healthy.
+
+**Cycle saw:** `/api/history?hours=48` shows ABS `gateway_issue` at cycle 995
+(2026-10-16T02:01Z) with `failing: ["gateway metadata: Error:"]`, then
+`healthy` again at cycle 996 (04:01Z) and cycle 997 (06:01Z, this run), both
+with an empty `failing` list. `/api/status` at cycle 997 confirms ABS
+`healthy`, all checks passing, no broken contracts.
+
+**Live recheck:** not performed against the provider directly, since the
+monitor's own two subsequent clean cycles (996, 997) and the current
+`/api/status` already show ABS answering normally on both gateway and direct
+paths (metadata, data, json all `ok: true` at cycle 997).
+
+**Classification:** `gateway_issue` -> ours, not the provider's. The error
+text `gateway metadata: Error:` has an empty message body. This is the same
+defect the skill's known-flapping list already recorded for ABS at cycle 26.
+It traces to `tools/sdmx_tools.py:210` (`return {"error": str(e), ...}` in
+`list_dataflows`) feeding `main_server.py:477`
+(`next_step=f"Error: {result['error']}"`): when the caught exception `e`
+stringifies to `""` (an exception raised with no message, e.g. a bare
+timeout), the diagnostic carries zero information. This has now recurred
+after roughly three months, so the empty message itself is the recurring
+bug, not just a one-off.
+
+**History:** gateway_issue for exactly one cycle (995), healthy for the two
+cycles since (996-997) and for all tracked cycles before that back to at
+least cycle 990.
+
+**Recommended action:** low priority given the single-cycle, self-resolving
+shape, but worth fixing `str(e)` to fall back to `type(e).__name__` (or
+similar) when empty, so the next occurrence carries a diagnosable message
+instead of `Error:` with nothing after it.
+
+**Could not determine:** which exception type produced the empty message,
+since the monitor does not retain the underlying exception, only the
+formatted string.
+
+**Also noted (not an incident):** `/api/contracts` `changes` lists one entry:
+ILO `encoding:structure_xml` content-type header reordered its parameters
+(`version=2.1; charset=utf-8` -> `charset=utf-8; version=2.1`), verdict `ok`
+both before and after. Semantically identical MIME type; no gateway
+assumption is invalidated. Not alerted.
+
+**Open items carried forward:**
+- STATSNZ `auth:listing` stays `capability_appeared`: listing succeeds
+  without credentials, first seen cycle 60, still present at cycle 997.
+  Still open, not re-reported since there is no new change.
+- `claude/` triage branches on origin: 73 at this run (up from 72 at cycle
+  994). Flagging per the skill's instruction so they can be pruned; not
+  actioned by this read-only routine.
+- `origin/main`'s `triage-state.json` is at cycle 979, now 18 cycles behind
+  the cycle 997 found on sibling branches. The merge-to-main step should keep
+  closing this gap; flagging again in case it needs attention.
+- Long-running architectural facts, not incidents: ILO `/availableconstraint/`
+  returns 500 (constraints come via `?references=all`); ESTAT has no
+  practical constraint support; BIS/ILO/IMF `references:contentconstraint`
+  reads `ignored` (accepted and silently dropped).
+
+## 2026-10-15T12:44Z - cycle 988
+
+**Changed:** ILO `degraded` -> `healthy` (recovery, confirmed clean).
+
+**Previous state:** best-known prior state (branch `claude/sleepy-dijkstra-3s9kjv`,
+cycle 985, 2026-10-15T06:44Z) had ILO `degraded`: contract assertions
+`auth:listing` and `errors:missing_artefact` both returned `403` instead of
+their expected `200`/`404`. That entry's own live recheck, run 40 minutes
+after the cycle, had already found both probes back to normal, and set an
+explicit watch: escalate only if a 403 landed on both basic checks and
+contract probes in the same cycle, or spanned more than one cycle.
+
+**Cycle saw (986-988, 2026-10-15T08:01Z through 12:01Z):** `/api/history`
+shows ILO `healthy` with an empty `failing` list for all three cycles since
+985. No recurrence, no widening to the basic checks. `/api/status` at cycle
+988 confirms `healthy`, all five basic checks and all twelve contract
+assertions passing (`contentconstraint` stays `ignored`, as expected).
+`/api/contracts` `changes` is empty for cycle 988.
+
+**Live recheck (2026-10-15T12:44Z):** `GET
+https://sdmx.ilo.org/rest/dataflow/ILO?detail=allstubs` (the `auth:listing`
+shape) -> `200`. `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/NONEXISTENT_XYZ_2026/latest` (the
+`errors:missing_artefact` probe) -> `404`. Both match expectations. ECB
+checked as a network control -> `400` (a normal rejection for the
+unparameterised query used, not a timeout or connection failure), confirming
+the provider is reachable and this run's network is not the cause.
+
+**Classification:** resolved. Matches the single-cycle, self-resolving 403
+shape ILO has shown repeatedly; the escalation condition set at cycle 985
+did not trigger at any point in 986-988.
+
+**History:** `degraded` for exactly one cycle (985), `healthy` for the three
+cycles since. Nothing left open here.
+
+**Recommended action:** none. Continue treating any future ILO 403 as the
+same known transient pattern unless it spans more than one cycle or hits
+basic checks and contract probes together.
+
+**Could not determine:** root cause of ILO's recurring, self-resolving 403s
+(same as every prior episode); the monitor does not expose response headers
+for these probes.
+
+## 2026-10-15T06:44Z - cycle 985
+
+**Changed:** ILO `gateway_issue` -> `degraded` (API contract broken: `auth:listing`, `errors:missing_artefact`).
+
+**Previous state:** best-known prior state (branch `claude/sleepy-dijkstra-780v5x`,
+cycle 982, 2026-10-15T00:47Z) had ILO `gateway_issue`: `gateway data` failed
+with `probe status: error; HTTP 403 from provider.`, direct path clean. History
+shows that resolved by cycle 983 (`healthy`), stayed `healthy` through cycle
+984, then at cycle 985 two contract probes broke instead.
+
+**Cycle saw (985, 2026-10-15T06:01:22Z):** all five basic checks (gateway
+metadata/data, direct metadata/data/json) passed cleanly. Two contract
+assertions broke: `auth:listing` expected `open`, observed `403`
+("provider now demands credentials"); `errors:missing_artefact` expected
+`404`, observed `403` ("error semantics changed from HTTP 404"). `dialect:sdmx3`
+also observed `403` (was `400`) but still scored `ok` since any 4xx satisfies
+that assertion; `encoding:structure_xml` was skipped as a side effect of the
+403. `/api/contracts` `changes` lists all four as was/now pairs for this cycle
+only, confirming this is new as of cycle 985, not carried from 982.
+
+**Live recheck (2026-10-15T06:44Z):** `GET https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+(unauthenticated, the `auth:listing` probe) -> `200`. `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/NONEXISTENT_XYZ_2026/latest` (the
+`errors:missing_artefact` probe) -> `404`. Both back to the expected values.
+ECB checked as a control -> `200`, so this was not a network problem on this
+routine's side either at cycle 985 or now.
+
+**Classification:** transient, provider-side. The cycle's 403s did not
+reproduce 40 minutes later; this is the same single-cycle, self-resolving
+403 shape ILO has shown at least thirteen times before (per the open items
+on cycle 982's state and the cycle-877 incident entry), just landing on the
+contract probes this time instead of the basic data check. Not a gateway
+bug: nothing here points at our code.
+
+**History:** new as of cycle 985; healthy (983-984) between this and the
+cycle-982 episode, which was itself one cycle long.
+
+**Recommended action:** none beyond watching. If a 403 lands on both the
+basic checks and the contract probes in the same cycle, or spans more than
+one cycle, that would be a step change in this pattern and worth escalating.
+
+**Could not determine:** whether ILO's intermittent 403s share one root
+cause (e.g. a WAF or rate limiter keyed on request volume) across the
+different check types they've now hit, since the monitor does not expose
+response headers for these probes.
+
+## 2026-10-15T00:47Z - cycle 982
+
+**Changed:** ILO `healthy` -> `gateway_issue` (gateway data check 403; direct
+path clean).
+
+**Previous state:** last run (this same branch, `claude/sleepy-dijkstra-780v5x`,
+cycle 979, 2026-10-14T18:42Z) had all 12 endpoints `healthy`, ILO included.
+
+**Cycle saw:** `/api/history?hours=48` shows ILO `healthy` with an empty
+`failing` list for cycles 980 and 981, then at cycle 982
+(2026-10-15T00:01:22Z) `failing: ["gateway data: probe status: error; HTTP
+403 from provider."]`. `/api/status` at cycle 982 confirms `gateway_issue`,
+reason "direct path OK; gateway path failing": gateway metadata ok, gateway
+data failed (403, 2 attempts), direct metadata/data/json all `200` (119 obs
+returned on direct data). All 12 ILO contract assertions read `ok` this
+cycle except the long-standing `references:contentconstraint` `ignored`
+case. `/api/contracts` `changes` lists two entries this cycle, both cosmetic
+and non-incident: ILO `encoding:structure_xml` is the same charset/version
+header-ordering flap seen before (verdict stayed `ok`), and STATSNZ
+`encoding:structure_xml` went from an error-shaped `was` value (`502`) back
+to a normal structure-XML content type (verdict `ok` now). No `broken`
+verdicts anywhere in the contracts matrix; the one `capability_appeared`
+present (STATSNZ `auth:listing`) is the unchanged item open since cycle 60.
+`gateway_up: true`, `stale: false`, no drift.
+
+**Live recheck (2026-10-15T00:47Z):** direct unauthenticated GETs from this
+routine to the same ILO data URL
+(`https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`)
+and the metadata URL
+(`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`)
+both returned `200` just now, consistent with the cycle's own direct-path
+observation. The gateway's own host is not on this session's permitted
+network list (only the monitor and the SDMx providers are), so the gateway
+side of the request -- the half that actually failed -- could not be
+rechecked live from here.
+
+**Classification:** adopted as-is from the monitor: `gateway_issue` (direct
+path succeeded, gateway path failed), which the monitor's vocabulary marks
+as ours to fix. In practice this specific shape -- a 403 that lands only on
+the gateway's outbound request and never on this routine's direct request --
+is ILO's long-documented recurring failure mode (recorded at cycles 874,
+877, 883, 898, 901, 910, 943, 963, 967, 970 and 973 among others, per prior
+entries in this file and in `/api/history`), previously attributed to
+provider-side edge/WAF blocking rather than a bug in gateway code. Nothing
+in this cycle's data contradicts that reading, but the classification itself
+is left as the monitor reports it rather than recomputed here.
+
+**History:** new as of cycle 982; healthy for the two preceding cycles
+(980, 981) and for cycle 979 at the last run. This is at least the twelfth
+occurrence of ILO gateway-side 403s in the visible history, each prior one
+resolving within 1-3 cycles.
+
+**Recommended action:** watch cycle 983-984 for recovery, as every prior
+occurrence has cleared within a few cycles; no code change indicated unless
+this widens to the direct path or persists past 2-3 more cycles.
+
+**Could not determine:** whether the gateway-side 403 is still happening at
+the moment of this write-up, since the gateway host itself is unreachable
+from this session; only the monitor's own next cycle can confirm recovery.
+
+**Also noted, not separately alerted:** 68 `claude/` triage branches remain
+on origin (unchanged from cycle 979), still well above the skill's 20-branch
+flag threshold. Separately, `docs/monitor/incidents.md` on `main` is still
+showing cycle 877 as its newest entry even though `triage-state.json` on
+`main` has advanced to cycle 979 (merged via PR #279): several runs'
+worth of real incident entries (at least cycles 883, 898, 901, 910, 922,
+943, 963, 967, 970 and 973, confirmed present on their own individual
+branches via `git log --all -- docs/monitor/incidents.md`) exist only on
+unmerged sibling branches and were never folded into any single branch's
+copy of this file, including this one's, because each run forks fresh from
+`main` for the file while the state-discovery step alone reaches across
+branches. This run leaves that reconciliation undone as out of scope for a
+single read-only triage cycle, and flags it here so a maintainer (or a
+dedicated cleanup run) can fold those branches' entries into `main` in
+cycle order before they age out of `git log --all` reach.
+
+## 2026-10-14T06:43Z - cycle 973
+
+**Changed:** ILO `gateway_issue` -> `healthy` (recovery, confirmed clean).
+
+**Previous state:** last run's state (branch `claude/sleepy-dijkstra-1prz82`,
+cycle 970, 2026-10-14T00:44Z) had ILO `gateway_issue` from the 403-on-listing
+episode recorded in that entry, with an explicit note to watch cycle 971 for
+confirmed recovery.
+
+**Cycle saw (971-973, 2026-10-14T02:01Z through 06:01Z):** `/api/history`
+shows ILO `healthy` with an empty `failing` list for all three cycles since
+the 403 (971, 972, 973). `/api/status` at cycle 973 confirms `healthy`, all
+checks passing. `/api/contracts` `changes` for cycle 973 lists only one entry,
+ILO `encoding:structure_xml`, and it is the same cosmetic charset/version
+header-ordering flap seen before, verdict stayed `ok`. No `broken` verdicts
+anywhere in the current contracts matrix; the one `capability_appeared`
+present (STATSNZ `auth:listing`) is the long-standing, unchanged item open
+since cycle 60.
+
+**Live recheck (2026-10-14T06:43Z):** direct unauthenticated GETs to the same
+three URLs implicated in the cycle 970 entry -- the bulk `dataflow/ILO/all/latest`
+listing, the pinned single dataflow, and the nonexistent artefact -- returned
+their expected status (`200`, `200`, `404`). A control check against ECB in
+the same window also returned `200`, ruling out a network problem on this
+routine's end.
+
+**Classification:** resolved. Single-cycle `gateway_issue` (cycle 970 only),
+healthy for the three cycles since. No widening to the basic checks or to
+further contract assertions.
+
+**History:** `gateway_issue` for exactly cycle 970, `healthy` for cycles
+971-973. This closes the episode the cycle 970 entry flagged as ILO's third
+distinct flap shape in the preceding five days (403 at cycle 32, empty-`Error:`/
+`ReadTimeout` at cycle 966, this 403-on-listing at cycle 970). No fourth shape
+has appeared since.
+
+**Recommended action:** none. Close the open item from the cycle 970 entry;
+no further watch needed unless ILO flaps again.
+
+**Could not determine:** nothing outstanding; this closes the item left open
+after the previous entry.
+
+**Also noted, not separately alerted:** 66 `claude/` triage branches have now
+accumulated on origin (up from 65 at cycle 970), still above the skill's
+20-branch flag threshold; this is left for pruning, not actioned by this
+read-only routine. `origin/main` is still at cycle 931 (the last successful
+merge-to-main), so the step 8 PR merge has not kept pace with recent runs;
+this run's findings are committed and pushed on its own branch regardless,
+per the skill's fallback.
+
+## 2026-10-14T00:44Z - cycle 970
+
+**Changed:** ILO `healthy` -> `gateway_issue`, plus two contract assertions went
+`ok` -> `broken`.
+
+**Previous state:** last run's state (branch `claude/sleepy-dijkstra-ron7ze`,
+cycle 967, 2026-10-13T18:44Z) had ILO `healthy`. `/api/history` shows ILO
+healthy for cycles 967-969 too (through 2026-10-13T22:01Z).
+
+**Cycle saw (970, started 2026-10-14T00:01:22Z):** gateway metadata check
+failed with `Error: Client error '403 Forbidden' for url
+'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`; direct metadata/data/json
+all passed. `/api/contracts` `changes` for this cycle show ILO `auth:listing`
+went `200` -> `403` (verdict `broken`) and `errors:missing_artefact` went
+`404` -> `403` (verdict `broken`). Both of those contract probes query ILO
+unauthenticated (`listing_url`: the pinned single dataflow
+`DF_GED_XLU1_SEX_HHT_CHL_RT`, and a deliberately nonexistent dataflow). A third
+ILO change, `encoding:structure_xml`, was only a charset/version header
+reordering with verdict staying `ok`, matching the known SBS-style cosmetic
+flap pattern; not reportable on its own.
+
+**Live recheck (2026-10-14T00:44Z):** direct unauthenticated GETs to all three
+URLs implicated -- the bulk `dataflow/ILO/all/latest` the gateway's
+`list_dataflows` call used, the pinned single dataflow, and the nonexistent
+artefact -- all returned their expected status now (`200`, `200`, `404`).
+Disagreement with the cycle's own result: this confirms the 403s were transient
+on ILO's side and had already cleared by the time of this check, roughly 43
+minutes after the cycle ran. Other providers (ECB, OECD) answered normally in
+the same window, so this was not a network problem on the monitor's or this
+routine's end.
+
+**Classification:** provider-side (`gateway_issue` as reported, since the
+gateway path failed while direct passed; both paths actually hit the
+provider, so the 403 itself originated at ILO, not in gateway code). Not a
+code bug to fix in this repository.
+
+**History:** new as of cycle 970, no earlier cycle in the 967-969 window
+showed it. This is ILO's third distinct flap shape on record: HTTP 403 at
+cycle 32 (recovered), the empty-`Error:`/`ReadTimeout` episode at cycle 966
+(recovered by 967, and that entry's open item explicitly asked to watch for
+recurrence), and now this 403-on-listing episode four cycles later. Three
+different failure shapes within ~5 days from the same provider is worth
+tracking even though each one self-resolved.
+
+**Recommended action:** no code change. Watch the next cycle (971) to confirm
+ILO reports `healthy` with no `broken` contract verdicts, closing this
+episode; if a fourth distinct ILO flap shape appears soon after, that pattern
+itself becomes the finding.
+
+**Could not determine:** whether ILO's 403s and the prior cycle-966 timeouts
+share a root cause (e.g. ILO-side rate limiting or deploys) or are unrelated;
+ILO's NSI server identifies itself only as "v8.19.6.0" with no further
+diagnostics in the response.
+
+## 2026-10-13T18:44Z - cycle 967
+
+**Changed:** ILO `healthy` -> `provider_down` -> `healthy` (flap, already resolved).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-m1gqb6`, cycle
+964, 2026-10-13T12:45Z) had all 12 endpoints healthy.
+
+**Cycle saw:** `/api/history` shows ILO healthy through cycle 965
+(2026-10-13T14:01Z), `provider_down` at cycle 966 (2026-10-13T16:01Z) with
+`failing: ["gateway metadata: Error:", "direct metadata: ReadTimeout:",
+"direct data: ReadTimeout:"]`, then healthy again at cycle 967
+(2026-10-13T18:01Z, the current cycle). 21 clean cycles preceded it
+(944-965).
+
+**Live recheck (2026-10-13T18:44Z):** `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+-> `200` in 4.3s. Slower than the ~2s baseline elsewhere but answering, not
+timing out, consistent with the monitor's own recovery at cycle 967.
+
+**Classification:** `provider_down` (metadata failed on both gateway and
+direct paths at cycle 966; nothing to fix in our code). The gateway-side
+message was an empty `Error:` string with no body, the same shape noted for
+ABS at cycle 26 in the skill's known-flap list; worth watching if it recurs,
+but here both direct metadata and direct data also hit `ReadTimeout`, so the
+weight of evidence is a provider-side timeout, not a gateway bug masking a
+real response.
+
+**History:** new as of cycle 966, a single cycle, healthy for the 21 cycles
+before and the 1 cycle after. Different failure shape from the two ILO flaps
+already on record (403 at cycle 32, 403 at cycle 874) -- this one is a
+timeout rather than a 403 -- so it is reported as a new episode rather than a
+repeat of either.
+
+**Recommended action:** none beyond watching. One isolated timeout cycle
+matches the self-resolving pattern every prior ILO flap has shown; escalate
+only if `ReadTimeout` or the empty gateway error recurs.
+
+**Could not determine:** whether the ILO-side slowness at cycle 966 was a
+deploy, a load spike, or routine maintenance; the provider gives no status
+page to check against.
+
+## 2026-10-13T12:45Z - cycle 964
+
+**Changed:** ESTAT `healthy` -> `gateway_issue` -> `healthy` (flap, already resolved by the time this run looked).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-xtb69l`, cycle 961, 2026-10-13T06:43Z) had all 12 endpoints healthy.
+
+**Cycle saw:** `/api/history?hours=48` shows ESTAT healthy at cycle 961 (06:01Z) and 962 (08:01Z), then `gateway_issue` at cycle 963 (10:01Z) with `failing: ["gateway metadata: tool call list_dataflows timed out after 60.0s"]`, then healthy again at cycle 964 (12:01Z, this run). `/api/status` at cycle 964 confirms ESTAT healthy, all checks passing, and `/api/contracts` shows zero entries in `changes` for this cycle.
+
+**Live recheck:** fetched ESTAT's dataflow listing directly (`https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/dataflow/ESTAT/all/latest`) just now -> `200` in 27s for a 37MB response. That confirms the payload is large and slow by nature; under load a run of this call can plausibly cross the gateway's 60s deadline, consistent with the one-cycle timeout seen at 963.
+
+**Classification:** `gateway_issue` for cycle 963, our own call deadline firing under a slow/large listing, not a provider outage. This is the same pattern already on record for ESTAT (`list_dataflows` timing out at 60s under load, then recovering), recurring as a fresh single-cycle instance rather than a new failure mode.
+
+**History:** healthy for cycles 961-962, failed once at 963, healthy again at 964. No widening to direct path or to contract assertions.
+
+**Recommended action:** none. Matches the established, understood ESTAT timeout pattern; no code change indicated. Keep watching for this to recur more frequently or to start hitting the direct path too, which would indicate a real change on Eurostat's side rather than our deadline.
+
+**Could not determine:** nothing outstanding; this flap is closed as of cycle 964.
+
+## 2026-10-11T18:43Z - cycle 943
+
+**Changed:** UNICEF `degraded` -> `healthy` (recovery, chronic). ILO `healthy`
+-> `gateway_issue` -> `healthy` (flapped between runs, already resolved).
+
+**Previous state:** last run found on branch `claude/sleepy-dijkstra-ta2b9r`
+(cycle 940, 2026-10-11T12:43Z) had UNICEF `degraded` since cycle 921 (20
+consecutive cycles, no recovery, no widening), failing on gateway data, direct
+data, direct json, and contract `constraint:availableconstraint` (`broken`).
+ILO was `healthy`.
+
+**Cycle saw (941-943, from `/api/history?hours=48`):**
+- UNICEF: still `degraded` at cycle 941 with the same three failing checks
+  (`gateway data: probe status: empty; HTTP 404`, `direct data: HTTP 404`,
+  `direct json: HTTP 404`). Recovered to `healthy` with an empty `failing` list
+  at cycle 942, and still `healthy` at 943.
+- ILO: `healthy` through cycle 940, then `gateway_issue` for exactly one cycle
+  (941) with `failing: ["gateway data: probe status: error; HTTP 403 from
+  provider."]` -- direct metadata/data/json unaffected. Back to `healthy` with
+  an empty `failing` list at cycle 942, still `healthy` at 943. This whole
+  episode happened and resolved between scheduled runs; it was never seen live.
+
+**Live recheck (2026-10-11T18:43Z):** UNICEF direct data path
+(`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest/data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1`)
+-> `200`, returning a valid StructureSpecificData payload, confirming the
+recovery is real and not a monitor-side quirk. ILO's failing check was on the
+`gateway` path (the gateway probing the provider on our behalf), which this
+routine cannot replay directly; two consecutive clean cycles (942, 943) from
+the monitor itself are the available confirmation.
+
+**Classification:**
+- UNICEF: provider-side resolution. The 404s were on the provider's own data
+  and json responses as well as the gateway path, so this is `degraded`
+  clearing, not a `gateway_issue` -- nothing to fix in our code.
+- ILO: `gateway_issue` for one cycle, meaning the gateway path failed (403)
+  while direct checks stayed clean -- that one cycle was ours to investigate,
+  but it self-resolved before this run could look at it live. Shape matches
+  the prior ILO 403 episodes on record (cycle 874 and others): single-cycle,
+  self-resolving, no widening to contract assertions.
+
+**History:** UNICEF chronic for cycles 921-941 (21 cycles), now healthy for
+942-943. ILO healthy for a long run before cycle 941, red for cycle 941 only,
+healthy since.
+
+**Recommended action:** close both open items. Watch UNICEF for one more
+cycle before fully retiring the memory of this chronic failure, since 404s
+that clear this cleanly on both direct and gateway paths at once are unusual
+for this endpoint's prior flapping history. No action needed for ILO; this
+matches its known transient-403 pattern.
+
+**Could not determine:** what changed on UNICEF's side between cycle 941 and
+942 to clear a 21-cycle-old 404 on both direct and gateway paths
+simultaneously -- no contract or structural change appeared in
+`/api/contracts` `changes` for this cycle to explain it.
+
+**Other notes (not incidents):** STATSNZ `auth:listing` stays
+`capability_appeared` (listing without credentials), unchanged since cycle 60,
+not re-reported. `/api/contracts` `changes` this cycle contained only two
+header-ordering differences in the `encoding:structure_xml` Content-Type
+string for ABS and ILO (charset/version order swapped), both `verdict: ok` --
+not reportable. 56 `claude/` triage branches counted on origin (up from 55 at
+cycle 940); flagging per the skill's instruction so they can be pruned, not
+actioned by this read-only routine.
+
+## 2026-10-10T00:44Z - cycle 922
+
+**Changed:** UNICEF `healthy` -> `degraded`.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-izeqwu`, cycle
+919, 2026-10-09T18:43Z) had all 12 endpoints healthy.
+
+**Cycle saw:** at cycle 921 (2026-10-09T22:01Z) `gateway data`, `direct data`,
+and `direct json` all started failing with `HTTP 404` / `probe status: empty;
+HTTP 404 -- no data found for this query.`; `direct metadata` and `gateway
+metadata` stayed `ok`. Still failing identically at cycle 922. The contract
+assertion `constraint:availableconstraint` is `broken`: expected `200`,
+observed `404`.
+
+**Live recheck (2026-10-10T00:44Z):** confirmed, same shape, and wider than
+the pinned sample series. The monitor's pinned probe is
+`/data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1` -> `404`
+`No data for data query against the dataflow:
+urn:...Dataflow=UNICEF:GLOBAL_DATAFLOW(1.0)`. I also tried a full wildcard
+(`/data/UNICEF,GLOBAL_DATAFLOW/all`), a different indicator
+(`ALB.NT_ANT_WHZ_PO2._T`), and the query with no `firstNObservations` limit --
+all `404` with the same "no data" body. `/availableconstraint/GLOBAL_DATAFLOW
+/all/all/all` (the contract probe, which already uses a full wildcard) also
+returns `404` ("No Data for Query"). Metadata still lists `GLOBAL_DATAFLOW` in
+the dataflow listing. So this is not the pinned sample series going stale; the
+entire `GLOBAL_DATAFLOW` dataflow appears to return no data for any query
+shape right now, while its structure/metadata is still served.
+
+**Network ruled out:** ECB and IMF data endpoints both answered `200` within
+the same minute, so this is not the routine's network.
+
+**Classification:** `degraded`, provider-side. Gateway and direct paths fail
+identically (same 404, same body), so this is not a `gateway_issue` -- the
+gateway is faithfully relaying what UNICEF returns.
+
+**History:** new as of cycle 921; healthy for at least the preceding 20+
+cycles (back through cycle 899 in the 48h history window). Not flapping --
+two consecutive failing cycles so far, no recovery yet.
+
+**Recommended action:** watch the next cycle or two. If `GLOBAL_DATAFLOW`
+stays data-empty, this likely needs a config-level decision (point the
+UNICEF data probe at a different series, or treat an empty `GLOBAL_DATAFLOW`
+as UNICEF's new normal) rather than a gateway code fix, since the gateway
+is not misbehaving here.
+
+**Could not determine:** whether UNICEF is mid-deploy/mid-reindex on this
+dataflow, has retired `GLOBAL_DATAFLOW` in favor of something else, or has a
+transient backend data-serving gap. No ETA signal available from the API.
+
+## 2026-10-09T00:44Z - cycle 910
+
+**Changed:** ILO `encoding:structure_xml` contract assertion, `observed`
+value only. Content-Type header on the structure XML response reordered its
+parameters: `charset=utf-8; version=2.1` (previous cycle) ->
+`version=2.1; charset=utf-8` (cycle 910). No endpoint changed status; all 12
+remained `healthy` at cycle 910, matching the previous run's baseline
+(cycle 907, also all healthy, from branch `claude/sleepy-dijkstra-yqalyk`).
+No cycle between 907 and 910 showed any status other than `healthy` for any
+endpoint.
+
+**Cycle saw:** `/api/contracts` `changes` array for cycle 910 lists exactly
+this one entry, `verdict: ok` both before and after; `spec_verdict: n/a`.
+
+**Live recheck (2026-10-09T00:43Z):** direct GET to
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?detail=allstubs`
+-> `HTTP 200`, `content-type: application/vnd.sdmx.structure+xml; version=2.1; charset=utf-8`.
+Matches the monitor's cycle-910 "now" value, so this is not a single-request
+fluke on the monitor's side; the order really is what ILO (behind Cloudflare)
+is serving right now.
+
+**Classification:** no gateway assumption invalidated. The gateway's own
+check (`monitor/contracts.py::check_encoding`) only tests whether `"xml"`
+appears in the Content-Type string, so parameter order is irrelevant to it;
+verdict stayed `ok`. Not one of the documented architectural facts for ILO
+(`/availableconstraint/` 500, `references:contentconstraint` ignored), and
+not previously seen in this routine's history -- treating it as new,
+cosmetic, informational only.
+
+**History:** new as of cycle 910. No prior occurrence recorded; only one
+data point exists, so whether this flips back on a later cycle (e.g. two
+backend instances behind Cloudflare each ordering headers differently) is
+unknown.
+
+**Recommended action:** none required. Note for future runs: if this
+specific assertion's `observed` string keeps toggling between the two
+orderings cycle over cycle, it is a formatting quirk of ILO's front end, not
+a provider regression, and should be added to the architectural-facts list
+in the skill to stop it re-appearing in `changes`.
+
+**Could not determine:** whether this ordering is now stable or will flip
+back; only this one cycle's data was available.
+
+## 2026-10-08T06:44Z - cycle 901
+
+**Changed:** three endpoints flapped and recovered since the last run (branch
+`claude/sleepy-dijkstra-zvpsay`, cycle 898, 2026-10-08T00:44Z): ILO
+`gateway_issue` -> `healthy`, ABS `healthy` -> `gateway_issue` -> `healthy`,
+UNICEF `healthy` -> `degraded` -> `healthy`. No contract assertion changed
+(`/api/contracts` `changes` is empty); `stale` is `false` and `gateway_up` is
+`true` at cycle 901.
+
+### ILO: gateway_issue (cycle 898) -> healthy
+
+**Previous state:** the cycle 898 entry already filed this (basic `gateway
+data` check failing with `HTTP 403 from provider`, direct path and all 12
+contract assertions clean) and flagged cycle 899 to watch for the expected
+recovery.
+
+**Cycle saw (899-901, 2026-10-08T02:01Z through 06:01Z):** `/api/history`
+shows ILO `healthy` with an empty `failing` list for all three cycles since
+the 403. `/api/status` at cycle 901 confirms `healthy`, all checks passing.
+
+**Live recheck (2026-10-08T06:44Z):** direct ILO dataflow listing -> `200`.
+
+**Classification:** resolved. Same single-cycle, self-resolving shape as the
+documented prior occurrences (418, 703, 745, 826, 862, 874, 898). Closing the
+open item from the 898 entry; no further watch needed unless a 403 recurs.
+
+**Recommended action:** none.
+
+**Could not determine:** nothing outstanding; this closes the ILO item left
+open by the 898 entry.
+
+### ABS: healthy -> gateway_issue (cycle 899) -> healthy (empty error body recurred)
+
+**Cycle saw (899, 2026-10-08T02:01:22Z):** `gateway metadata` check failed
+with `Error:` -- an empty error body, no status code or detail attached.
+Direct metadata/data/json were not reported failing at this cycle, so only
+the gateway path was affected. Recovered to `healthy` by cycle 900 and
+remained `healthy` through 901.
+
+**Live recheck (2026-10-08T06:44Z):** direct ABS dataflow listing
+(`https://data.api.abs.gov.au/rest/dataflow/ABS?detail=allstubs`) -> `200`
+in 16.7s (slow but successful). ECB checked as a network sanity control,
+also `200`, so this is not the network this routine runs on going dark.
+
+**Classification:** `gateway_issue` per `monitor/derive.py` (gateway path
+failing, direct path not failing) -> ours. This is the specific pattern the
+skill's known-flaps list calls out: an `ABS gateway metadata: Error:` with an
+empty body was previously seen once, at cycle 26, with the note "if this
+recurs, the empty message is itself the bug to report." It has now recurred,
+at cycle 899.
+
+**New or chronic:** the underlying ABS-403/empty-error shape is a known
+single prior occurrence (cycle 26), not a frequent flapper; this is its
+second appearance on record, roughly 870 cycles apart.
+
+**Recommended action:** the gateway's error handling on the ABS metadata
+path swallows whatever the underlying exception or provider response was and
+surfaces only the literal string `Error:`. Worth adding the actual status
+code/body to that failure path (likely in the ABS metadata fetch/exception
+handling in the gateway) so the next occurrence is diagnosable instead of
+being another content-free `Error:` line.
+
+**Could not determine:** the underlying cause of the cycle 899 ABS gateway
+metadata failure itself, since the logged message carries no detail and the
+endpoint had already recovered by the time this run looked at it.
+
+### UNICEF: healthy -> degraded (cycle 900, HTTP 429) -> healthy
+
+**Cycle saw (900, 2026-10-08T04:01:22Z):** `gateway data`, `direct data`, and
+`direct json` all failed with `HTTP 429 from provider`. `gateway metadata`
+and `direct metadata` were not reported failing. Recovered to `healthy` by
+cycle 901.
+
+**Live recheck (2026-10-08T06:44Z):** direct UNICEF dataflow listing -> `200`
+in 0.5s.
+
+**Classification:** provider-side rate limiting (`degraded`). Both the
+gateway path and the direct path failed identically with `429`, so this is
+the provider throttling request volume, not a gateway bug.
+
+**New or chronic:** not on the skill's known-flaps list (UNICEF's documented
+prior flap was an `HTTP 503` at cycle 2, a different shape). First `429`
+seen in the window checked (cycles 895-901).
+
+**Recommended action:** watch for recurrence. If `429`s become frequent, the
+monitor's own UNICEF check cadence, or the gateway's request volume to
+UNICEF, may need backoff.
+
+**Could not determine:** whether this was a one-off provider-side throttle
+or the start of a new pattern; only one cycle of data exists so far.
+
+## 2026-10-08T00:44Z - cycle 898
+
+**Changed:** ILO `healthy` -> `gateway_issue` (basic `gateway data` check 403).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-2utv7h`, cycle 895,
+2026-10-07T18:42Z) had all twelve endpoints healthy. `/api/history` shows ILO
+healthy through cycles 896 and 897 (2026-10-07T20:01Z, 22:01Z) with no other
+endpoint changing status in between.
+
+**Cycle saw (898, 2026-10-08T00:01:22Z):** gateway metadata check passing;
+gateway data check failing with `probe status: error; HTTP 403 from
+provider.`; direct metadata, direct data (119 observations, sample `8.973` at
+`2011`), and direct json all passing; all 12 ILO contract assertions read
+`ok`, including `references:contentconstraint` (`ignored`-but-`ok` as
+expected) and `constraint:availableconstraint` (`500`, matching the gateway's
+own assumption). Only the basic `gateway data` check is affected.
+
+**Live recheck (2026-10-08T00:44Z):** direct ILO dataflow listing
+(`https://sdmx.ilo.org/rest/dataflow/ILO?detail=allstubs`) -> `200` in 2.5s;
+the exact data URL the probe uses
+(`https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`)
+-> `200` in 1.8s regardless of `Accept` header or user agent tried. ECB
+checked as a sanity control and also answers `200`, so this is not the
+network this routine runs on going dark. The gateway's own outbound
+request/response to ILO could not be replayed from here: `sdmx-mcp-gateway-production.up.railway.app`
+is not on this environment's allowed host list, by design (this routine only
+talks to the monitor and the providers directly, never to the gateway under
+test).
+
+**Classification:** `gateway_issue` per `monitor/derive.py` (direct path OK,
+gateway path failing) -> ours, not ILO's, even though ILO's own edge is the
+proximate source of the `403`.
+
+**New or chronic:** chronic. This is the same documented ILO
+basic-check-403 pattern as cycle 874 (and its cited predecessors: 418, 703,
+745, 826, 862), recovering cleanly by cycle 877 that time. Same shape again
+here: only the `gateway data` probe fails with a `403`, direct paths and all
+contract assertions stay clean. Not new, not escalating.
+
+**Recommended action:** none beyond watching cycle 899 for the expected
+recovery, consistent with every prior occurrence of this pattern.
+
+**Could not determine:** the exact proximate cause on ILO's side (edge/WAF
+rate limiting vs. something specific to the gateway's outbound request),
+since the gateway's own request to ILO cannot be inspected from this
+environment. This is the same gap noted in every prior ILO-403 entry.
+
+## 2026-10-06T18:42Z - cycle 883
+
+**Previous state:** `claude/sleepy-dijkstra-qtwdg9`, cycle 880, 2026-10-06T12:42Z,
+all 12 endpoints healthy.
+
+**Changed:** two separate flaps between runs, both already recovered by the
+current cycle. Neither was visible at the previous run's cycle (880) or the
+current one (883); both only show up by scanning the intermediate cycles in
+`/api/history`.
+
+### ECB: healthy -> `gateway_issue` -> healthy
+
+**Cycle saw (881, 2026-10-06T14:01Z):** `gateway metadata: Error: Server error
+'504 Gateway Time-out' for url 'https://data-api.ecb.europa.eu/service/dataflow/ECB/all/latest'`
+and `gateway data: probe status: error; HTTP 500 from provider.` Direct path
+was not in the failing list, which is what makes this `gateway_issue` rather
+than `provider_down`.
+**Recovered:** cycle 882 (2026-10-06T16:01Z) onward, `healthy`, empty `failing`.
+**Live recheck (2026-10-06T18:42Z):** `GET data-api.ecb.europa.eu/service/dataflow/ECB/all/latest`
+direct -> `200` in 1.2s.
+**Classification:** `gateway_issue` means ours per `monitor/derive.py`, but it
+self-resolved in one cycle (2 hours) with no recurrence since, and the
+proximate cause (`504`, then `500`) sits with ECB's provider infrastructure
+responding slowly under the gateway's request, not with a code change on our
+side -- no commits landed in this window. Noting it because `gateway_issue` is
+the one status this routine is told never to wave past, and because ECB's
+prior known failure (406 on `Accept: text/csv`, fixed via retry, resolved by
+cycle 43) is a different shape than this 504/500 pair, so this is not a
+recurrence of that old issue -- it is a new, so far single-cycle event.
+**History:** new; ECB has been healthy in every cycle on record since the
+406 fix except this one.
+**Could not determine:** whether the `504`/`500` came from ECB-side load,
+a transient network path issue between the gateway and ECB, or something in
+the gateway's own retry/timeout handling for this provider. One recovered
+cycle is not enough signal to localize it further.
+
+### ILO: healthy -> `provider_down` -> healthy
+
+**Cycle saw (882, 2026-10-06T16:01Z):** `gateway metadata: Error: Server
+error '522 <none>' for url 'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`
+and `direct metadata: HTTP 522`. Both gateway and direct paths failed, which
+is what makes this `provider_down` rather than `gateway_issue`.
+**Recovered:** cycle 883 (2026-10-06T18:01Z), `healthy`, empty `failing`.
+**Live recheck (2026-10-06T18:42Z):** `GET sdmx.ilo.org/rest/dataflow/ILO/all/latest`
+direct -> `200` in 2.7s.
+**Classification:** `provider_down` -- theirs, nothing to fix in our code.
+HTTP 522 (Cloudflare connection-timed-out) is a different failure shape from
+ILO's previously recorded chronic flap (HTTP 403 on direct data/json, cycle
+32), so this is not that known pattern recurring; it is a new transient.
+**History:** new as of cycle 882; healthy for every cycle on record before
+and after it.
+**Could not determine:** whether the 522 originated at ILO's own
+infrastructure or at Cloudflare in front of it; one recovered cycle gives no
+further signal.
+
+**Network ruled out:** both flaps happened in different cycles (881 vs 882)
+and every other endpoint stayed `healthy` throughout 879-883, so this is not
+the monitor's own network being unreachable -- each is a genuine, isolated,
+already-resolved provider-side or gateway-side blip.
+
+**Contracts:** `/api/contracts` `changes` is empty at cycle 883; no assertion
+is `broken` or `capability_appeared`. The existing `informational` entries
+(BIS/ILO/IMF `references:contentconstraint`, STATSNZ `auth:listing`) are
+unchanged long-running facts, not new findings.
+
+**Branch count:** 40 `claude/sleepy-dijkstra-*` branches plus `main` counted
+at this run (up from 39 at cycle 880's run). Still well past the skill's
+20-branch flag; not actioned by this read-only routine.
 
 ## 2026-10-06T06:44Z - cycle 877
 
@@ -1850,6 +9599,270 @@ slightly new wrinkle compared to earlier episodes.
 **Could not determine:** whether this episode resolves by the next cycle
 like most of its predecessors, or marks a step change in ECB's JSON endpoint
 reliability. One cycle plus one live recheck is not enough to tell apart.
+
+## 2026-10-05T00:44Z - cycle 862
+
+**Changed:** ILO `healthy` -> `degraded` (API contract broken on `auth:listing`,
+`errors:missing_artefact`, `references:parents`).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-4equij`, cycle
+859, 2026-10-04T18:44Z) had ILO healthy, and cycles 860 and 861 (checked via
+`/api/cycle/860` and `/api/cycle/861`) also show ILO healthy with no contract
+breakage beyond the long-standing chronic `references:contentconstraint`
+`ignored`. The break is new exactly at cycle 862.
+
+**Cycle saw:** five of ILO's fourteen contract assertions returned HTTP 403
+where a different code was expected: `auth:listing` (403, was 200, `broken`:
+"provider now demands credentials"), `errors:missing_artefact` (403, was 404,
+`broken`: "error semantics changed from HTTP 404"), `references:parents` (403,
+was 200, `broken`: "expected 200"), plus `dialect:sdmx3` (403, verdict stayed
+`ok` since 403 was already a legal non-conforming response there) and
+`encoding:structure_xml` (403, verdict `skipped`, "encoding not judged"). The
+other nine assertions, including `references:none`, `references:children`,
+`references:all`, `references:descendants`, `references:parentsandsiblings`,
+and `constraint:availableconstraint`, all returned their normal codes
+unaffected. All five basic checks (gateway metadata/data, direct
+metadata/data/json) stayed healthy throughout; the 403s only show up in the
+contract probes, so `/api/history`'s per-endpoint series still reads ILO as
+healthy with no `failing` entries for cycle 862 (history does not fold
+contract verdicts into status; `/api/status` does, via `derive_status`).
+
+**Live recheck (2026-10-05T00:44Z, about 40 minutes after the cycle):** all
+three 403-affected URLs now return the expected codes:
+- `GET /dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest` (no auth) -> 200
+- `GET /dataflow/ILO/NONEXISTENT_XYZ_2026/latest` -> 404
+- `GET /dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest?references=parents&detail=allstubs` -> 200
+
+Already resolved by recheck time.
+
+**Classification:** provider-side (`degraded`, contract-only; nothing in the
+gateway's own code changed, and the failure is specific to ILO's provider
+returning 403 on a subset of request shapes for one cycle).
+
+**History:** new as of cycle 862; healthy for at least the preceding 36
+cycles (back through 826). This is the **second** occurrence of ILO returning
+a 403 cluster across multiple contract probes in one cycle; the first was the
+wider eight-assertion combination at cycle 826 (2026-10-02), which also
+resolved by the next cycle. The two occurrences do not share an identical
+assertion set (826's combination included more assertions than 862's), so
+this reads as the same intermittent-403 failure mode recurring in a
+narrower shape, not an exact repeat.
+
+**Recommended action:** no code change indicated; continue watching for a
+third occurrence. If this starts recurring more than roughly once a week, or
+starts affecting the basic checks (not just contract probes), it would be
+worth asking ILO whether something in their edge/WAF layer is intermittently
+rate-limiting or misclassifying specific request shapes.
+
+**Could not determine:** why these five particular assertions and not the
+other nine; the pattern does not line up with a single shared URL path or
+query shape (`references:parents` broke but `references:children` and
+`references:all`, hitting the same URL with a different query value, did
+not).
+
+## 2026-10-04T18:44Z - cycle 859
+
+**Changed:** ECB `degraded` -> `degraded` -> `gateway_issue` -> `healthy`
+across cycles 857-859; healthy as of the latest cycle.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-nxed7n`, cycle
+856, 2026-10-04T12:44Z) had ECB `degraded` on a direct-data `ReadTimeout`,
+watching cycle 857 for resolution.
+
+**Cycle saw:**
+- Cycle 857 (14:01:22Z): `direct json: ReadTimeout:`. Gateway metadata,
+  gateway data, and direct metadata stayed healthy. One contract assertion
+  skipped with `ReadTimeout`: `encoding:structure_xml`. The cycle-856 trio
+  (`dialect:sdmx3`/`encoding:structure_xml`/`references:descendants`) did not
+  recur as a trio; only one of the three repeated.
+- Cycle 858 (16:01:22Z): `gateway data: probe status: error; Network or
+  transport error - provider unreachable`, reason "direct path OK; gateway
+  path failing". This is the established gateway-path "provider unreachable"
+  family (prior occurrences: cycles 839, 842, 843, 847, 849, 853, every one
+  resolved within one to two cycles) - this is its **seventh** occurrence.
+  Two contract assertions skipped with `ReadTimeout`: `auth:listing`,
+  `references:descendants`.
+- Cycle 859 (18:01:22Z): all five basic checks healthy (`status: healthy`,
+  "all checks passing"). Four contract assertions still skipped with
+  `ReadTimeout`: `errors:missing_artefact`, `references:children`,
+  `references:parents`, `references:parentsandsiblings`. Contract skips do
+  not factor into the endpoint's status field, so this cycle reads healthy
+  despite being the widest single-cycle contract-skip spread seen for ECB.
+
+Across cycles 856-859 (8 hours), nine of ECB's fourteen contract assertions
+have skipped with `ReadTimeout` at least once (`dialect:sdmx3`,
+`encoding:structure_xml` x2, `references:descendants` x2, `auth:listing`,
+`errors:missing_artefact`, `references:children`, `references:parents`,
+`references:parentsandsiblings`), on top of two basic-check timeouts
+(direct data, direct json) and one gateway-path failure.
+
+**Live recheck (2026-10-04T18:44Z):** direct metadata
+(`https://data-api.ecb.europa.eu/service/dataflow/ECB`) returned `200` in
+1.2s; direct data (`.../data/EXR/D.USD.EUR.SP00.A`) returned `200` in 1.7s.
+Network sanity check: ILO answered `200` in 2.3s and IMF in 0.4s directly
+from this environment in the same window, ruling out a general network
+problem on our side. ECB is answering normally right now.
+
+**Classification:** `degraded` (857, direct path only) -> `gateway_issue`
+(858, direct path OK, gateway path failing - per the skill's table this
+shape is "ours" to investigate, but it is a recurrence of the long-tracked
+gateway-path family, not a new defect) -> `healthy` (859). Resolved as of
+the latest cycle.
+
+**History:** continues directly from the cycle 856 entry. Three previously
+distinct ECB shapes (basic-check direct ReadTimeouts, the gateway-path
+"provider unreachable" family, and contract-probe-only ReadTimeout skips)
+all recurred within the same four-cycle, 8-hour window, and the
+contract-probe skips spread wider per cycle than on any prior occurrence
+(up to four assertions skipped in cycle 859 alone, versus at most three
+before, at cycle 838 and cycle 856). Each individual shape has precedent;
+the clustering and widening spread across shapes in one short window is
+new.
+
+**Recommended action:** no immediate action - ECB is healthy now and the
+live recheck confirms it. The clustering strengthens the case already
+opened after the cycle 853 gateway-path recurrence: the gateway's (or
+monitor's) outbound HTTP client timeout/retry behavior for ECB specifically
+is worth a code-change-scope look, since several independent-looking probes
+timed out together rather than one at a time. Watch whether this clusters
+again in the next few cycles or was a one-off bad window for ECB's backend.
+
+**Could not determine:** whether the common factor is a slow window on
+ECB's backend affecting many request shapes at once, or a shared resource
+on our own side (connection pool, DNS cache, rate limiter) that degrades
+under load and hits many probes to the same host together; whether the
+nine affected contract assertions are individually significant or just
+happened to be the slowest-running probes in the sequence, so that any
+sustained slowdown would always show up on the tail of the probe list
+first.
+
+## 2026-10-04T12:44Z - cycle 856
+
+**Changed:** ECB `healthy` -> `degraded` (and, separately, confirms the
+cycle 853 `gateway_issue` resolved).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-fytddz`, cycle
+853, 2026-10-04T06:43Z) had ECB in `gateway_issue` (fifth occurrence of the
+"gateway data: provider unreachable" shape). `/api/history` shows cycles
+854 and 855 both healthy, so that occurrence resolved by cycle 854 as
+expected, before this new failure appeared at 856.
+
+**Cycle saw (856, 2026-10-04T12:01:22+00:00):** `direct data: ReadTimeout:`
+(30.5s). Gateway metadata, gateway data, direct metadata, and direct json
+all stayed healthy. Three contract assertions also read `skipped` with a
+30s `ReadTimeout`: `dialect:sdmx3`, `encoding:structure_xml`, and
+`references:descendants`. The other nine ECB contract assertions stayed
+`ok`.
+
+**Live recheck (2026-10-04T12:44Z):** the same direct data URL
+(`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`)
+returned `200` in 0.78s with a valid observation. Network sanity check:
+OECD, ILO, and IMF direct endpoints all answered `200` in under 1.4s from
+this environment in the same window, so this is not a general network
+problem on our side.
+
+**Classification:** `degraded`, direct path only; gateway path for the same
+provider stayed healthy throughout, which is the opposite shape from a
+`gateway_issue` and not a sign of a gateway bug. Reads as a transient
+slowdown or timeout on the provider's side for a subset of requests.
+
+**History:** new shape. ECB's recent flaps on record are all distinct from
+this one: the gateway-path "provider unreachable" family (cycles 839, 842,
+843, 847, 849, 853, every one resolved within one to two cycles) failed the
+*gateway* data check, never the direct one; the cycle 838 contract-probe
+`ReadTimeout` trio skipped `auth:listing`, `errors:missing_artefact`, and
+`references:contentconstraint` while leaving all basic checks healthy. This
+cycle is the first time a `ReadTimeout` has hit the direct data basic check
+itself (producing `degraded` rather than a contract-only blip), and the
+first time this particular trio of contract assertions
+(`dialect:sdmx3`/`encoding:structure_xml`/`references:descendants`) has
+skipped together. Single cycle so far; cycle 857 is not out yet.
+
+**Recommended action:** watch cycle 857 for resolution before escalating.
+If this exact direct-data-ReadTimeout shape recurs, it points at something
+specific to ECB's direct endpoint under load (distinct from the
+already-tracked gateway-path issue) rather than two symptoms of one cause.
+
+**Could not determine:** whether cycle 856 has already resolved, since this
+run's view stops at the current cycle; whether the three skipped contract
+assertions and the failing basic check share a root cause or are
+independent timeouts against the same slow host.
+
+## 2026-10-04T06:43Z - cycle 853
+
+**Changed:** ECB `healthy` -> `gateway_issue`.
+
+**Previous state:** last run (this same branch, cycle 850, 2026-10-04T00:43Z)
+had ECB healthy. `/api/history` shows cycles 850, 851, and 852 all healthy;
+the failure is new at cycle 853.
+
+**Cycle saw (853, 2026-10-04T06:01:22+00:00):** `gateway data: probe status:
+error; Network or transport error — provider unreachable`, the identical
+failing check and text as all four prior occurrences (cycles 842-843, 847,
+849). Gateway metadata and all three direct checks stayed healthy, as did
+all 14 ECB contract assertions.
+
+**Live recheck (2026-10-04T06:43Z):** direct path to ECB
+(`https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1`)
+returned `200` in 0.92s, confirming ECB itself is reachable right now.
+Network sanity check: OECD, ILO, and IMF all answered `200` directly from
+this environment in the same window, so this is not a general network
+outage on our side. The gateway host
+(`sdmx-mcp-gateway-production.up.railway.app`) is still outside this
+environment's allowed network: the proxy CONNECT tunnel returns nothing
+(curl exit, `000`), same as every prior episode, so the gateway's outbound
+call to ECB still cannot be inspected directly.
+
+**Classification:** `gateway_issue` (direct path unaffected); ours to own.
+No code defect has been pinned down yet; this is the fifth occurrence of
+the same error text within roughly 40 hours (cycles 842-843, 847, 849, 853),
+every one clearing within one to two cycles so far.
+
+**History:** fifth occurrence of this exact shape. First spanned cycles
+842-843 (two consecutive cycles), resolved by 844; third at cycle 847,
+resolved by 848; fourth at cycle 849, resolved by 850; cycle 853 is this
+one and has not yet had a following cycle to confirm resolution.
+
+**Recommended action:** still worth a code-change-scope look at the
+gateway's outbound HTTP client timeout/retry behavior specifically for ECB,
+since five occurrences in under two days with an identical error string
+suggests something systematic (a connection pool timeout, a DNS cache
+expiry) rather than pure provider-side flakiness. Watch for a sixth
+occurrence; escalate if one lands without resolving within a cycle or two.
+
+**Could not determine:** whether cycle 853 has already resolved by the next
+cycle, since this run's view stops at the current cycle; the gateway's own
+outbound request/error, since the gateway host remains unreachable from
+this environment.
+
+## 2026-10-04T06:43Z - cycle 853
+
+**Changed:** UNICEF `degraded` -> `healthy` (confirms the cycle 850 blip
+resolved, as that entry anticipated).
+
+**Previous state:** last run (this same branch, cycle 850, 2026-10-04T00:43Z)
+had UNICEF in `degraded` after a single-cycle `HTTP 429` on gateway data,
+direct data, and direct json together, open as an item to watch for a
+second occurrence or extension.
+
+**Cycle saw:** `/api/history` shows cycle 851 (2026-10-04T02:01:22+00:00)
+already back to `healthy` with no failing checks, and cycles 852 and 853
+both healthy as well. The `429` did not recur or extend; it was exactly the
+single-cycle blip the prior entry's live recheck suggested.
+
+**Live recheck:** not separately needed; three consecutive healthy cycles
+(851, 852, 853) after the blip is itself the confirmation.
+
+**Classification:** provider-side, as before; resolved. No code defect, no
+open gateway-side question.
+
+**History:** closes out the cycle 850 open item. This was the thirteenth
+`HTTP 429` episode on record for UNICEF (most recently before this, cycle
+766); each has resolved within a cycle or two.
+
+**Recommended action:** none. Remove from open items.
+
+**Could not determine:** nothing outstanding on this item.
 
 ## 2026-10-04T00:43Z - cycle 850
 
@@ -2056,6 +10069,606 @@ outbound path, or shares a root cause with this environment's own transient
 ECB timeout on the first recheck attempt; the gateway host's own logs are
 not reachable from here to settle it.
 
+## 2026-10-03T06:44Z - cycle 841
+
+**Changed:** ECB `healthy` -> `gateway_issue` (cycle 839) -> `healthy`,
+flapped entirely between runs.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-uvs6e5`, cycle
+838, 2026-10-03T00:44Z) had all twelve endpoints healthy.
+
+**Cycle saw (839, 2026-10-03T02:01:22+00:00):** `failing: ["gateway
+metadata: Error:"]`, an empty error body on the gateway metadata check only.
+Gateway data, direct metadata, direct data, and direct json all stayed
+healthy in the same cycle. Resolved by cycle 840 (2026-10-03T04:01:22+00:00):
+all ECB checks passing again, and still healthy at cycle 841
+(2026-10-03T06:01:22+00:00). `/api/contracts` `changes` for this window shows
+only one entry, a cosmetic ABS `encoding:structure_xml` Content-Type
+parameter-order flip (`verdict: ok` throughout, the known recurring pattern,
+not re-reported per standing guidance). No ECB contract row is `broken` or
+`capability_appeared`.
+
+**Live recheck (2026-10-03T06:44Z):** the gateway host
+(`sdmx-mcp-gateway-production.up.railway.app`) remains outside this
+environment's allowed network (agent proxy: `connect_rejected`, organization
+policy), so the gateway metadata path itself cannot be rechecked directly, as
+with every prior gateway-only episode. As a network and provider sanity
+check, direct GETs against ECB succeeded: `service` root `404` (expected,
+not a valid path) and `service/dataflow/ECB` `200` in 1.1s.
+
+**Classification:** `gateway_issue` (direct path succeeded, gateway path
+failed on the metadata channel) - ours to investigate in principle, but the
+empty error body gives no detail to act on, and the gateway host cannot be
+inspected from this environment.
+
+**History:** first occurrence of an empty-error-body gateway metadata flap
+on ECB specifically. The shape (`Error:` with no body) matches the
+long-running pattern already seen repeatedly on ABS (fifteen occurrences)
+and twice on FBOS, but this is the first time it has hit ECB. Distinct from
+every other ECB shape on record: the three-flap cluster at cycles 535/539/542
+(none involved an empty gateway error), the cycles 669-670 `gateway_issue` ->
+`degraded` two-cycle episode (that one carried an HTTP 504 and a broken
+contract assertion), the cycle 199 metadata-only 503, and the
+`references:*`/`availableconstraint` 504 flaps at cycles 182-183 and
+283-286. Resolved within one cycle, the usual pattern for this monitor's
+transient flaps.
+
+**Recommended action:** none yet; self-resolved within one cycle. If this
+empty-error-body shape recurs on ECB, or recurs again on ABS/FBOS, the
+underlying fix (surfacing the real error text in `GatewayError`/`next_step`
+in `monitor/checks_gateway.py`, already flagged for the ABS and FBOS
+occurrences) becomes worth doing for its own sake, not just this endpoint.
+
+**Could not determine:** the actual cause of the empty gateway error,
+since the message carries no detail and the gateway host cannot be reached
+directly from this environment to inspect the underlying request or
+response.
+
+## 2026-10-03T00:44Z - cycle 838
+
+**Changed:** ILO `degraded` -> `healthy` (resolved)
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-npnmtk`, cycle
+835, 2026-10-02T18:43Z) recorded ILO in `degraded` after a direct-metadata-only
+HTTP 403, with its own live recheck already showing the pinned metadata URL
+back to 200 about 40 minutes into that cycle.
+
+**Cycle saw:** `/api/history?hours=48` shows ILO back to `healthy` at cycle
+836 (2026-10-02T20:01:22Z) and still `healthy` at cycles 837 and 838 (newest,
+started 2026-10-03T00:01:22Z), three consecutive clean cycles. `/api/status`
+at this run confirms all twelve endpoints `healthy`, `stale: false`,
+`gateway_up: true`. `/api/contracts` `changes` holds only the known cosmetic
+Content-Type parameter-order flip on `encoding:structure_xml` for ABS and
+ILO (`charset`/`version` ordering, verdict stays `ok`), not a new finding.
+The only non-`ok`, non-`ignored` contract verdict in the matrix is `STATSNZ
+auth:listing` still reading `capability_appeared`, unchanged since cycle 60,
+so not re-reported.
+
+**Live recheck (2026-10-03T00:44Z):** direct `GET` of
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+(the same pinned metadata URL from the cycle 835 entry) returned `200` twice
+in a row (about 1s each), consistent with the history series.
+
+**Classification:** resolved `degraded`. Confirms the cycle 835 entry's
+expectation that this direct-metadata-only 403 shape would clear within one
+to two cycles, matching every other ILO 403 variant on record.
+
+**History:** first and, so far, only occurrence of the direct-metadata-only
+403 shape; resolved within a single cycle, same as nearly every ILO 403
+episode on record. No root cause has been confirmed.
+
+**Recommended action:** none. Close out the open item from the cycle 835
+entry; watch for a second occurrence of this exact shape.
+
+**Could not determine:** root cause of the cycle 835 403. Separately, this
+cycle's `/api/contracts` matrix showed ECB's `auth:listing`,
+`errors:missing_artefact`, and `references:contentconstraint` probes all
+read `skipped` with a 30s `ReadTimeout`, while ECB's five basic checks and
+its other nine contract assertions stayed healthy/`ok` throughout, so
+endpoint status was unaffected. This is the designed behaviour for an
+unobservable probe (`monitor/contracts.py`, `_skip_reason`): a transport
+timeout is mapped to `skipped` rather than `broken` so it cannot flip a
+status card on pure noise, and it does not appear in `/api/contracts`
+`changes` (which only diffs `observed`, not `verdict`). A live recheck of
+the same three ECB URLs at 00:44Z returned quickly (1.1s, 1.1s, 0.66s), so
+this reads as transient slowness on this one cycle rather than a new,
+persistent problem. First time this specific trio of ECB contract probes has
+been seen skipped together; watch for recurrence, since a cluster of
+timeouts on one endpoint's contract probes is a shape with no precedent on
+this endpoint, even though it did not meet the bar to classify ECB as
+anything other than healthy this cycle.
+
+## 2026-10-02T18:43Z - cycle 835
+
+**Changed:** ILO `healthy` -> `degraded`, direct metadata HTTP 403, new shape
+(direct-metadata-only; previously recorded ILO 403 flaps isolated direct json
+alone, both gateway checks together, or the direct path's basic checks as a
+group, but never direct metadata on its own).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-bawtjn`, cycle
+832, 2026-10-02T12:43Z) had all twelve endpoints healthy; `main` itself is
+still parked at cycle 787 because the intervening no-change runs' PRs have not
+merged, so this state was recovered by scanning `claude/*` branches per the
+skill's branch-discovery step, as designed.
+
+**Cycle saw (835, 2026-10-02T18:01:22+00:00):** `failing: ["direct metadata:
+HTTP 403"]` alone. Gateway metadata, gateway data, direct data, and direct
+json all stayed healthy in the same cycle. `/api/history` shows cycles 826
+through 834 (2026-10-02T00:01:22Z through 16:01:22Z) all healthy with no
+failing entries, so this is new as of cycle 835, not a continuation. No
+`broken` or `capability_appeared` contract rows for ILO or any other
+endpoint; `/api/contracts` `changes` is empty.
+
+**Live recheck (2026-10-02T18:43Z):** `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+(the exact pinned metadata URL) returned `200` twice in a row, about 40
+minutes into the cycle. The paired direct data URL also returned `200`.
+Checked ECB directly as a network sanity control (`200`), so this environment
+is not generally blocked from reaching SDMx providers; the disagreement
+between the cycle's 403 and the live 200 is informative on its own and points
+to a transient on ILO's side rather than a standing block.
+
+**Classification:** provider-side (`degraded`; gateway metadata and gateway
+data both stayed healthy throughout, so this is not a `gateway_issue`).
+
+**History:** new as of cycle 835; ILO logged healthy for at least the
+preceding nine cycles (826-834, 2026-10-02T00:01:22Z onward) and was healthy
+at the last run's snapshot (cycle 832). This specific direct-metadata-only
+403 shape has no prior occurrence among the many ILO 403 variants already on
+record (gateway-metadata-only, gateway-data-only, gateway-both, direct-json-only,
+and several contract-only `references:*`/`auth:listing` combinations).
+
+**Recommended action:** no code change; watch for a second occurrence of this
+exact direct-metadata-only shape. If it recurs or spans more than one cycle,
+escalate, since no ILO 403 episode on record has run longer than two cycles.
+
+**Could not determine:** the cause of the 403 (ILO gave no response body to
+inspect at recheck time; this is consistent with ILO's documented
+rate-limiting/WAF behavior on past 403 episodes but was not confirmed).
+
+## 2026-10-02T00:43Z - cycle 826
+
+**Changed:** ILO `healthy` -> `degraded` -> (live recheck already shows recovery), contract-only.
+Previous run's last recorded cycle was 823 (all twelve endpoints healthy,
+branch `claude/sleepy-dijkstra-0grdy0`). This run's newest cycle is 826, all
+basic checks on all twelve endpoints healthy; `/api/history?hours=48` shows
+`healthy` with `failing: []` for every intermediate cycle, including 826
+itself, for every endpoint. That is the known history-series gap: a
+contract-only degraded cycle never folds into `/api/history` (first flagged
+for ABS on 2026-09-18, re-confirmed for ILO at cycle 790). `/api/status` and
+`/api/contracts` `changes`, read directly, are what actually shows this.
+
+**Cycle saw (826, 2026-10-02T00:01:22+00:00):** eight ILO contract
+assertions flipped to `broken`, all HTTP 403 in place of their documented
+baseline: `auth:listing` (200 -> 403), `constraint:availableconstraint`
+(500 -> 403), `errors:missing_artefact` (404 -> 403), `references:all`
+(200 -> 403), `references:contentconstraint` (200 -> 403),
+`references:descendants` (200 -> 403), `references:parents` (200 -> 403),
+`references:parentsandsiblings` (200 -> 403). `references:none`,
+`references:children`, and `dialect:sdmx3` stayed `ok` (the latter grades
+`ok` on any non-200, and it too read 403 instead of its usual 400, so the
+403 was blanket across everything probed except the two references values
+that were already untouched in every prior ILO episode). All five basic
+ILO checks (gateway metadata, gateway data, direct metadata, direct data,
+direct json) stayed healthy throughout, so endpoint status read `degraded`,
+not `gateway_issue`.
+
+**Live recheck (2026-10-02T00:43Z):** all four probe URLs hit directly
+against `sdmx.ilo.org` now answer their documented baselines: unauthenticated
+listing 200, `/availableconstraint/.../all/all/all` 500, the missing-artefact
+dataflow lookup 404, `?references=all` 200. Agrees with the monitor having
+already recovered; this was already resolved by the time of this run's recheck,
+roughly 40 minutes after the cycle started.
+
+**Classification:** provider-side, `degraded` (contract breakage only, all
+basic checks healthy throughout). Nothing to fix in our code.
+
+**History:** new shape, the widest ILO contract-403 combination on record.
+It is a superset of the cycle 802 six-assertion combination (`auth:listing`,
+`constraint:availableconstraint`, `errors:missing_artefact`,
+`references:descendants`, `references:parents`,
+`references:parentsandsiblings`, first seen 2026-10-01, resolved within one
+cycle) plus `references:all` and `references:contentconstraint`, which that
+combination had left untouched. Distinct from the cycle 418/490-493
+contract-only blanket-403 (that one hit all seven `references:*` assertions,
+including `none` and `children`, and never `auth:listing`), and from the
+cycle 742 pair (`constraint:availableconstraint` + `errors:missing_artefact`
+only). Fits the long-running pattern of ILO 403 flaps that self-resolve
+within one cycle; no ILO 403 episode on record has ever lasted past two
+cycles.
+
+**Recommended action:** none beyond the standing watch; single-cycle,
+self-resolving provider-side flap, consistent with every prior ILO 403
+shape. Watch for a second occurrence of this specific eight-assertion
+combination, and in particular whether `references:none`/`references:children`
+ever join a future episode (no ILO 403 episode has touched those two yet).
+
+**Could not determine:** the cause of the 403 on ILO's side for this
+30-80 minute window. No public ILO status page was checked.
+
+## 2026-10-01T18:43Z - cycle 823
+
+**Changed:** IMF `healthy` -> `degraded` -> `healthy`, flapped entirely
+between runs. Previous run's last recorded cycle was 820 (healthy); this
+run's newest cycle is 823 (healthy), also all twelve endpoints healthy with
+no contract changes and no severe condition. Scanning the intermediate
+cycles in `/api/history?hours=48` found it: cycle 821 (2026-10-01T14:01:22Z)
+IMF read `degraded`, `failing: ["direct metadata: HTTP 503"]`. Cycle 820 and
+822 both show `failing: []` for IMF, so the episode is exactly one cycle
+wide.
+
+**Cycle saw:** direct metadata only (`https://api.imf.org/external/sdmx/2.1/dataflow/IMF.STA/all/latest?detail=allstubs`)
+failed with HTTP 503. Gateway metadata, gateway data, and direct data all
+stayed healthy in the same cycle, per the `failing` list.
+
+**Live recheck:** direct metadata -> HTTP 200 in 0.5s now, cycle 821 over 4
+hours old. Agrees with the monitor's own cycle 822 recovery.
+
+**Classification:** `degraded` (one of five basic checks failing, the rest
+healthy). Provider-side; nothing to fix in our code.
+
+**History:** new shape. Distinct from the only two prior IMF episodes on
+record: the cycle 419 `provider_down` flap hit gateway metadata, gateway
+data, direct metadata, and direct data together (blanket 503/timeout); the
+cycle 161 flap was a contract-only `references:*` 401 issue, not a basic
+check. This is the first time direct metadata alone has failed for IMF.
+
+**Recommended action:** none beyond the standing watch; single-cycle
+self-resolving provider blip, no code change indicated. Watch for a second
+occurrence of this specific narrow shape.
+
+**Could not determine:** the cause of the 503 on IMF's side. No public IMF
+status page was checked.
+
+## 2026-09-30T18:42Z - cycle 811
+
+**Changed:** UNICEF `degraded` -> `healthy`: the four-way 404 episode from
+cycle 808 is confirmed resolved.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-4ni51g`, cycle
+808, 2026-09-30T12:43Z) had UNICEF `degraded` with one item open: watch
+whether cycle 809 also read degraded. All other eleven endpoints were
+healthy. Cycle 808's failure was gateway data, direct data, and direct
+json all returning `HTTP 404` on the probe key
+`UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T`, plus the
+`constraint:availableconstraint` contract assertion flipping `broken`
+(expected `200`, observed `404`).
+
+**Cycle saw (811, 2026-09-30T18:01:22+00:00):** `/api/status` shows all
+twelve endpoints `healthy`, including UNICEF. `/api/history?hours=48`
+shows UNICEF back to `healthy` with no failing checks at cycles 809, 810,
+and 811, so the recovery held for three consecutive cycles, not just one.
+`/api/contracts` `changes` is empty; no assertion changed between cycles
+810 and 811. No `broken` verdicts anywhere in the current matrix. The only
+non-`ok` verdict present is the long-standing `STATSNZ auth:listing`
+`capability_appeared`, unchanged from prior runs and not a new event.
+
+**Live recheck (2026-09-30T18:42Z):** hit UNICEF directly against
+`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest`, independent of the
+monitor's own reading: dataflow metadata `200`, the exact cycle 808 probe
+key `200`, and `/availableconstraint/GLOBAL_DATAFLOW/all/all/all` `200`.
+All three agree with the monitor's recovery.
+
+**Classification:** provider-side, now fully resolved. No gateway
+involvement was indicated at any point (cycle 808 failed identically on
+gateway and direct paths).
+
+**History:** recovered by the very next cycle (809), the same
+one-cycle-to-resolve pattern as most flaps on this monitor. No recurrence
+of the `404 no data found` shape through cycle 811.
+
+**Recommended action:** none. Close this out; continue watching for a
+second occurrence of this specific four-way 404 combination as a distinct
+future event.
+
+**Could not determine:** still do not know why UNICEF returned "no data
+found" for the probe key at cycle 808, or whether it affected queries
+beyond the probe key and the wildcard `availableconstraint` call. Nothing
+new to add on this question this run.
+
+## 2026-09-30T12:43Z - cycle 808
+
+**Changed:** UNICEF `healthy` -> `degraded`.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-k1iy1k`, cycle
+805, 2026-09-30T06:44Z) had all twelve endpoints healthy. Cycles 806 and 807
+in between also read healthy for UNICEF, so this is new as of cycle 808, not
+a change that already resolved before this run looked.
+
+**Cycle saw (808, 2026-09-30T12:01:22+00:00):** gateway data failed
+(`probe status: empty; HTTP 404 — no data found for this query.`), direct
+data failed (`HTTP 404`), and direct json failed (`HTTP 404`), all against
+the same probe key (`UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T`). Gateway
+metadata and direct metadata both stayed healthy. Contract assertion
+`constraint:availableconstraint` also flipped `broken`: expected `200`,
+observed `404`, on `/availableconstraint/GLOBAL_DATAFLOW/all/all/all`. All
+other twelve UNICEF contract assertions stayed `ok`.
+
+**Live recheck (2026-09-30T12:43Z):** all four URLs hit directly against
+`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest` now return `200`:
+metadata, the exact data probe key (`ALB.CME_MRY0T4._T`, 2.2KB response
+body with one observation), the same query with the JSON `Accept` header,
+and `/availableconstraint/GLOBAL_DATAFLOW/all/all/all`. Disagrees with what
+the cycle saw, so this reads as transient, already resolved. The gateway
+path itself could not be rechecked; `sdmx-mcp-gateway-production.up.railway.app`
+remains outside this environment's allowed network, same gap noted in
+every prior UNICEF/FBOS entry.
+
+**Classification:** `degraded` (monitor's own status word; mixed failures).
+Both the gateway data path and the direct data path returned the identical
+`404 no data found` shape on the same query at the same cycle, and metadata
+stayed healthy on both paths, so this reads as provider-side: UNICEF failed
+to serve this one data slice for one cycle, not a gateway bug. Nothing here
+points at `gateway_issue`.
+
+**History:** UNICEF has one prior occurrence of the same `404 no data
+found` error text, cycle 197, direct-path only, resolved by the next cycle.
+This cycle 808 occurrence is wider: it also hit the gateway data path,
+direct json, and the `availableconstraint` contract check, which cycle 197
+did not. Distinct from the twelve-occurrence `HTTP 429` flap pattern (most
+recently cycle 766), which is a rate-limit shape, not a `404`. No other
+occurrence of this specific four-way combination on record. Not yet
+confirmed as resolved by a second monitor cycle, only by this run's live
+recheck.
+
+**Recommended action:** watch cycle 809 to confirm the monitor itself also
+shows recovery; no code action indicated since both paths failed
+identically.
+
+**Could not determine:** why UNICEF returned "no data found" for a key that
+normally has data, and whether it affected other UNICEF queries beyond the
+probe key and the wildcard `availableconstraint` call.
+
+## 2026-09-30T06:44Z - cycle 805
+
+**Changed:** ILO `degraded` -> `healthy`: the six-assertion contract-only
+403 episode from cycle 802 is confirmed fully resolved.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-vn2ek4`, cycle
+802, 2026-09-30T00:43:30Z) had ILO `degraded` with one item still open:
+`constraint:availableconstraint` was still returning `403` instead of its
+documented architectural `500` baseline, 42 minutes into that cycle, while
+the other five affected assertions (`auth:listing`,
+`errors:missing_artefact`, `references:descendants`,
+`references:parents`, `references:parentsandsiblings`) had already
+recovered. All other eleven endpoints were healthy.
+
+**Cycle saw (805, 2026-09-30T06:01:22+00:00):** `/api/status` shows ILO
+`healthy`, all twelve contract assertions `ok` or `ignored`
+(`references:contentconstraint`, as expected):
+`constraint:availableconstraint` now reads `expected 500, observed 500`,
+back to its documented baseline. `/api/contracts` `changes` is empty; no
+contract assertion changed between cycle 804 and 805. `/api/history`
+shows ILO `healthy` with no failing entries across cycles 800-805, and all
+other eleven endpoints stayed `healthy` throughout that range too.
+
+**Live recheck (2026-09-30T06:44Z):** hit the ILO endpoints directly
+against `https://sdmx.ilo.org/rest`, independent of the monitor's own
+cycle 805 result:
+
+- `availableconstraint/DF_GED_XLU1_SEX_HHT_CHL_RT/all/all/all`: `500`,
+  matches the documented architectural baseline.
+- `dataflow/ILO/all/latest` (auth:listing, unauthenticated): `200`.
+- `dataflow/ILO/NOT_A_REAL_FLOW_ID/latest` (errors:missing_artefact):
+  `404`.
+
+All three agree with the monitor's cycle 805 reading. Did not separately
+re-probe `references:descendants/parents/parentsandsiblings`, since the
+monitor's own cycle 805 rows already show them `ok` at `200` and the
+open item was specifically about `availableconstraint`.
+
+**Classification:** provider-side, now fully resolved. No gateway
+involvement at any point in this episode (all five basic ILO checks stayed
+healthy throughout cycle 802 and after).
+
+**History:** the six-assertion combination did not recur, and
+`auth:listing` has not failed a second time. The episode ran a single
+cycle (802 only) and did not span into cycle 803, matching every prior ILO
+403 shape's one-to-two-cycle resolution pattern. `constraint:availableconstraint`
+returned to `500` by this check, closing the one open question from the
+cycle 802 entry.
+
+**Recommended action:** none. Close this out; continue watching for a
+second occurrence of the six-assertion combination as a distinct future
+event, not a continuation of this one.
+
+**Could not determine:** still do not know why the six-assertion
+combination occurred together on cycle 802, or whether `auth:listing`'s
+403 reflected a genuine access-control change or a transient blip. That
+remains unresolved and is not answerable in retrospect.
+
+## 2026-09-30T00:43Z - cycle 802
+
+**Changed:** ILO `healthy` -> `degraded`: six contract assertions flipped to
+`broken` in a single cycle, all observing `403` where a different status was
+expected: `auth:listing` (expected open, i.e. `200`; provider now demands
+credentials), `constraint:availableconstraint` (expected `500`, the
+endpoint's normal architectural non-conformance), `errors:missing_artefact`
+(expected `404`), and `references:descendants`, `references:parents`,
+`references:parentsandsiblings` (each expected `200`). `references:none`,
+`references:children`, `references:all`, and `references:contentconstraint`
+(still `ignored`, as expected) all stayed `ok` in the same cycle. All five
+basic ILO checks (gateway metadata, gateway data, direct metadata, direct
+data, direct json) stayed healthy throughout, so this is a contract-only
+degradation, invisible to `/api/history` (the known gap first flagged for
+ABS on 2026-09-18, then ILO cycle 790 on 2026-09-29: contract-only degraded
+cycles do not fold into the history series, which still shows cycle 802 as
+healthy with no failing entries).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-f0c7lc`, cycle
+799, 2026-09-29T18:42:52Z) had all twelve endpoints healthy, no open
+contract breakage.
+
+**Cycle saw (802, 2026-09-30T00:01:22+00:00):** `/api/contracts` `changes`
+(was cycle 801, now cycle 802) lists exactly these seven ILO rows, all
+flipping to `403`:
+
+- `auth:listing`: `200` -> `403`, verdict `broken`
+- `constraint:availableconstraint`: `500` -> `403`, verdict `broken`
+- `dialect:sdmx3`: `400` -> `403`, verdict `ok` (this assertion grades `ok`
+  on any non-200 response)
+- `errors:missing_artefact`: `404` -> `403`, verdict `broken`
+- `references:descendants`: `200` -> `403`, verdict `broken`
+- `references:parents`: `200` -> `403`, verdict `broken`
+- `references:parentsandsiblings`: `200` -> `403`, verdict `broken`
+
+**Live recheck (2026-09-30T00:43Z, 42 minutes into the cycle):** hit each
+URL directly against `https://sdmx.ilo.org/rest`.
+
+- `auth:listing` (unauthenticated GET on the bulk listing path): `200`,
+  recovered.
+- `errors:missing_artefact`: `404`, recovered, matches the documented
+  baseline.
+- `references=descendants`, `references=parents`,
+  `references=parentsandsiblings`: all `200`, recovered.
+- `references=none`, `references=children`, `references=all`: all `200`,
+  unaffected throughout, confirming these were never in scope.
+- `constraint:availableconstraint`: still `403`, not yet recovered to the
+  documented architectural `500`.
+
+**Classification:** provider-side. Five of the six assertions had already
+recovered by live recheck; the availableconstraint deviation (`403` instead
+of its normal `500`) is the one still open. Not `gateway_issue`: nothing
+here touches the gateway path, and all five basic checks passed throughout,
+so nothing in our own code is implicated.
+
+**History:** a new combination, distinct from every ILO 403 shape on
+record. It shares members with several past episodes but matches none of
+them exactly:
+
+- The cycle 790 four-assertion subset hit `references:none`,
+  `references:children`, `references:parents`,
+  `references:parentsandsiblings`; this episode leaves `none` and
+  `children` untouched but adds `auth:listing`,
+  `constraint:availableconstraint`, `errors:missing_artefact`, and
+  `references:descendants`.
+- The cycle 742 pair hit `constraint:availableconstraint` and
+  `errors:missing_artefact` together, nothing else.
+- The cycle 418/490-493 contract-only blanket hit all seven `references:*`
+  assertions, not this six-assertion mix, and never touched `auth:listing`.
+- The cycle 226 blanket-403 episode hit eight assertions plus both gateway
+  basic checks; this episode leaves the basic checks untouched.
+
+This is the first time `auth:listing` has ever been reported `broken` for
+ILO in this routine's history; every prior ILO 403 episode left listing
+access alone.
+
+**Recommended action:** watch for a second occurrence of this exact
+six-assertion combination, and specifically for `auth:listing` recurring,
+since a provider that starts demanding credentials for the bulk listing
+(even briefly) is a different kind of change from the previously
+well-documented `references:*` flapping. Also watch whether
+`constraint:availableconstraint` returns to its documented `500` baseline
+on the next cycle, since it is the one piece of this episode still open at
+recheck time.
+
+**Could not determine:** why this specific six-assertion combination
+occurred together, or whether `auth:listing`'s brief `403` reflects a
+genuine provider access-control change versus a transient blip; the
+pattern self-resolved too quickly (within 42 minutes of the cycle start) to
+say more than that it recovered.
+
+## 2026-09-29T12:43Z - cycle 796
+
+**Changed:** OECD `healthy` -> `degraded` -> `healthy`, flapped entirely
+between runs.
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-3pwk9u`, cycle
+793, 2026-09-29T06:43Z) had all twelve endpoints healthy.
+
+**Cycle saw (794, 2026-09-29T08:01:22+00:00):** `failing: ["direct json: HTTP
+500"]`. Direct metadata, direct data, gateway metadata, and gateway data all
+stayed healthy in the same cycle, so only the direct json channel was
+affected. Resolved by cycle 795 (2026-09-29T10:01:22+00:00), confirmed still
+healthy at cycle 796 (2026-09-29T12:01:22+00:00). No `broken` or
+`capability_appeared` contract rows for OECD; the one `/api/contracts`
+`changes` entry this run (ILO `encoding:structure_xml`, Content-Type
+parameter-order swap) is the known cosmetic flap and stayed `ok`.
+
+**Live recheck (2026-09-29T12:43Z):** the pinned data query
+(`/data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_HICP/FRA.M......?firstNObservations=1`)
+against `https://sdmx.oecd.org/public/rest` with the SDMx-JSON 2.0.0 Accept
+header returned `200` in 3.3s on a second attempt (the first attempt hit this
+environment's own 30s curl timeout with no response), agreeing with the
+monitor's cycle 795-796 recovery.
+
+**Classification:** `degraded` (monitor's own status word; only one of five
+basic checks failed, all others including both gateway checks stayed
+healthy). Reads as provider-side: the failure was isolated to OECD's own
+response to the JSON Accept header on the direct path, with the gateway path
+for the same underlying data unaffected, so there is no gateway-side bug to
+chase here.
+
+**History:** new as of cycle 794; healthy for at least 23 preceding cycles
+(cycle 786 onward, per the last report entry). Distinct from every prior
+OECD shape on record: the cycles 783/785 flaps hit the *gateway data* probe
+(`gateway_issue`), not direct json; the cycle 735 flap hit direct data *and*
+direct json together; the cycle 566 flap hit direct data alone with a
+`ReadTimeout`, not an HTTP 500. This is the first time direct json has
+failed alone with an HTTP 500.
+
+**Recommended action:** no code change; watch for a second occurrence of
+this specific shape (direct-json-only HTTP 500). Escalate for real if a
+future episode spans more than one cycle, which no prior OECD shape has
+done.
+
+**Could not determine:** whether OECD's 500 on cycle 794 came from the same
+underlying cause as the cycles 783/785 gateway-data 500s (both are
+provider-side 500s on the same dataflow, four hours apart) or is unrelated;
+the monitor does not expose the provider's error body for either shape.
+
+## 2026-09-29T00:44Z - cycle 790
+
+**Changed:** ILO `healthy` -> `degraded`, contract-only (basic checks stayed
+healthy throughout).
+
+**Previous state:** last run (branch `claude/sleepy-dijkstra-cupd26`, cycle
+787, 2026-09-28T18:44Z) had all twelve endpoints healthy.
+
+**Cycle saw (790, 2026-09-29T00:01:22+00:00):** four `references:*` contract
+assertions flipped from `200` to `403` in the same cycle: `references:none`,
+`references:children`, `references:parents`, `references:parentsandsiblings`,
+all graded `broken`. `references:all`, `references:descendants`, and
+`references:contentconstraint` stayed `ok` (200) in the same cycle, so this
+is a partial subset of ILO's `references:*` group, not the full seven-assertion
+blanket seen before. All five basic checks (gateway metadata, gateway data,
+direct metadata, direct data, direct json) stayed `ok` throughout; `/api/history`
+still shows cycle 790 as `healthy` with no failing entries, which is the
+known gap where the history series does not fold contract-only degraded
+cycles into per-cycle status (first flagged for ABS on 2026-09-18).
+
+**Live recheck (2026-09-29T00:44Z):** direct query against
+`https://sdmx.ilo.org/rest/dataflow/ILO/DF_GED_XLU1_SEX_HHT_CHL_RT/latest`
+with each of `references=none`, `children`, `parents`, `parentsandsiblings`,
+`descendants`, `all`, `contentconstraint` all returned `200`. Disagrees with
+the cycle's `403` readings, i.e. already resolved by the time of the recheck,
+44 minutes later.
+
+**Classification:** `degraded`, contract-only, provider-side (ILO returned
+403 on a subset of `references=` values it normally serves; nothing in our
+code changed between cycles).
+
+**History:** new as of cycle 790, first occurrence of this specific
+four-assertion combination. Distinct from every other ILO 403 shape on
+record: the cycle 418/490-493 contract-only blanket 403 hit all seven
+`references:*` assertions together; the cycle 742 contract-only pair hit
+`availableconstraint`/`errors:missing_artefact`, not `references:*`; the
+cycle 703 standalone hit only `references:contentconstraint`. This is the
+first time exactly these four have failed together while `all`,
+`descendants`, and `contentconstraint` stayed clean. Fits the broader
+pattern of ILO periodically 403'ing on a subset of its contract checks and
+self-resolving within a cycle or two, seen many times before under
+different subsets.
+
+**Recommended action:** none; self-resolved by recheck time, consistent with
+ILO's established flapping pattern. Watch for a second occurrence of this
+specific four-assertion combination, and for a third occurrence pushing past
+one cycle (none of ILO's prior 403 shapes have done that).
+
+**Could not determine:** why ILO 403s a specific subset of `references=`
+values rather than all seven or none; no cause has ever been confirmed for
+any ILO 403 episode.
+
 ## 2026-09-28T18:44Z - cycle 787
 
 **Changed:** OECD `healthy` -> `gateway_issue` -> `healthy`, flapped entirely
@@ -2163,6 +10776,389 @@ more than one cycle.
 gives no detail in the response body); whether the gateway's own request
 differed in any way from the direct probe's request, since the gateway
 cannot be reached directly from this environment to inspect it.
+
+## 2026-09-27T18:43Z - cycle 775
+
+**Changed:** ILO `gateway_issue` -> healthy, already resolved by the time of
+this run.
+
+**Cycle saw:** cycle 772 (2026-09-27T12:01:22Z) showed ILO gateway metadata
+failing with HTTP 500 on the bulk `dataflow/ILO/all/latest` listing, direct
+path healthy throughout (reported in the 2026-09-27T12:43Z entry, which
+flagged it as still failing 42 minutes into that cycle and asked to watch
+the next cycle). Cycle 773 (2026-09-27T14:01:22Z) shows ILO fully healthy
+again, and it has stayed healthy through cycles 774 and 775
+(2026-09-27T18:01:22Z). No other endpoint changed status across cycles
+772-775, and `/api/contracts` `changes` is empty; the only non-`ok` verdict
+anywhere is the long-standing STATSNZ `auth:listing` `capability_appeared`
+(open since cycle 60, unchanged).
+
+**Live recheck:** hit the same bulk listing URL,
+`https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`, directly at
+2026-09-27T18:43Z: `200` in 2.6s, agreeing with the monitor's own recovery.
+
+**Classification:** resolved `gateway_issue`. This is now the second
+occurrence of this exact shape (gateway metadata bulk-listing HTTP 500,
+direct path clean) to resolve on its own, after cycles 268-269. Unlike the
+previous run's live recheck (which still saw the 500 42 minutes into cycle
+772), this episode had cleared by the very next 2-hour cycle boundary
+(14:01Z), so it did not become the longest occurrence on record as the
+prior entry's watch condition considered.
+
+**History:** healthy for all twelve endpoints through cycles 773-775. No
+new flap of any other shape.
+
+**Recommended action:** none. Close out the cycle 772 open item; no further
+watch needed unless this shape recurs.
+
+**Could not determine:** nothing outstanding; `/healthz` answered, the
+monitor was not stale, and the gateway was reachable throughout this
+window.
+
+## 2026-09-27T12:43Z - cycle 772
+
+**Changed:** ILO healthy -> `gateway_issue`.
+
+**Cycle saw (cycle 772, 2026-09-27T12:01:22Z):** gateway metadata failed:
+`Error: Server error '500 Internal Server Error' for url
+'https://sdmx.ilo.org/rest/dataflow/ILO/all/latest'`, 2 attempts, 1645ms.
+Gateway data and all three direct checks (metadata, data, json) stayed
+healthy. All twelve contract assertions for ILO stayed `ok`. Previous run's
+state (branch `claude/sleepy-dijkstra-9vnzob`, cycle 769) showed ILO
+`healthy`; the intervening cycles 770-771 were also healthy, so this
+appeared fresh at cycle 772.
+
+**Live recheck (2026-09-27T12:43Z, 42 minutes into the cycle):** hit the
+exact failing URL, `https://sdmx.ilo.org/rest/dataflow/ILO/all/latest`,
+directly: still `HTTP 500` after 1.9s. Agrees with the cycle's own
+observation, so this is not a one-shot transient that already cleared.
+The gateway's `list_dataflows` call (which the "gateway metadata" check
+exercises with `fresh=True`) evidently maps to this same bulk `all/latest`
+listing URL. The "direct metadata" check, by contrast, queries a single
+named dataflow (`DF_GED_XLU1_SEX_HHT_CHL_RT/latest` per
+`monitor/endpoints_config.py`), which is a materially different, lighter
+request and is why it stayed healthy while the bulk listing 500s.
+
+**Classification:** `gateway_issue` per `monitor/derive.py` (direct path
+OK, gateway path failing) -> ours per the vocabulary, but the live recheck
+shows the underlying HTTP 500 is coming from ILO's own bulk dataflow
+listing endpoint, not from anything the gateway itself is doing wrong to
+that request; the gateway is simply relaying ILO's failure on the `all`
+listing, distinct from any error in gateway code. Likely code site:
+`monitor/checks_gateway.py: gateway_metadata_check` (`list_dataflows`,
+`fresh=True`) and, on the gateway side, whatever handler builds the
+`/dataflow/{agency}/all/latest` request for ILO.
+
+**History:** this is only the second time this exact shape (gateway
+metadata bulk-listing HTTP 500, direct path clean) has been seen. The
+first was cycles 268-269 (gateway metadata HTTP 500 on `list_dataflows`,
+direct healthy throughout), resolved within one cycle back then. Every
+other ILO gateway/direct flap on record (see the accumulated `open_items`
+in `docs/monitor/triage-state.json`) has been HTTP 403, not 500, and none
+of the 403 shapes touched this bulk-listing path. Since the cycle 268-269
+episode this pattern has never recurred through cycle 771, a gap of over
+500 cycles. Unlike that episode, this one has not yet cleared: it is still
+failing 42 minutes into the current cycle at live recheck time, whereas
+cycle 268-269's episode resolved by the very next cycle.
+
+**Recommended action:** watch the next cycle (expected ~14:01Z). If it
+clears by then, this matches the historical one-cycle pattern and no
+further action is needed. If it persists past a second cycle, this becomes
+the longest occurrence of this shape on record and is worth escalating as
+a genuine ILO-side (or gateway-request-shape) problem with the bulk
+`all/latest` dataflow listing, separate from the well-documented 403
+flapping.
+
+**Could not determine:** whether ILO's bulk listing 500 is a provider-side
+regression, a rate limit / load response specific to unfiltered `all`
+queries, or something about the specific query shape the gateway's
+`list_dataflows` tool sends (`limit: 1, fresh: True`) that only manifests
+on the "all dataflows" path and not on requests for a single named
+dataflow.
+
+## 2026-09-27T06:43Z - cycle 769
+
+**Changed:** two things, both already resolved by the time of this run
+(previous state compared was cycle 766, branch `claude/sleepy-dijkstra-3y17ty`).
+
+1. UNICEF `degraded` (open at cycle 766, the last state this run compared
+   against) -> `healthy` by cycle 767.
+2. ILO healthy -> `degraded` -> `healthy`, a new flap that started and
+   resolved entirely between runs.
+
+**Cycle saw:**
+- Cycle 766 (2026-09-27T00:01:22Z): UNICEF direct json HTTP 429, 2 attempts.
+  Gateway metadata, gateway data, and direct metadata/data all stayed
+  healthy. This was the twelfth occurrence of the recurring UNICEF 429
+  pattern per the prior run's open item, but a narrower shape than the
+  eleven earlier ones (those hit gateway data plus both direct data and
+  direct json together; this one hit direct json alone).
+- Cycle 767 (2026-09-27T02:01:22Z): UNICEF back to healthy, all checks
+  passing. Same cycle, ILO direct json failed with HTTP 403; ILO's other
+  four basic checks (gateway metadata, gateway data, direct metadata,
+  direct data) and all fourteen contract assertions stayed healthy/ok.
+- Cycles 768-769: all twelve endpoints healthy, no other status changes.
+  `/api/contracts` `changes` is empty; the only non-`ok` verdicts anywhere
+  are the long-standing BIS/ILO/IMF `references:contentconstraint`
+  `ignored` readings (architectural, expected) and the STATSNZ
+  `auth:listing` `capability_appeared` (open since cycle 60, unchanged).
+  `stale` false, `gateway_up` true throughout the window.
+
+**Live recheck:** hit the ILO direct json URL directly
+(`https://sdmx.ilo.org/rest/data/ILO,DF_GED_XLU1_SEX_HHT_CHL_RT/ITA.....?firstNObservations=1`,
+`Accept: application/vnd.sdmx.data+json;version=2.0.0`) at 06:43Z: HTTP 200
+in 1.5s, agreeing with the monitor's own cycle 768/769 healthy readings. Did
+not separately recheck UNICEF direct json since two consecutive monitor
+cycles (767, 768) already confirm recovery and the prior run's own live
+recheck at 00:44Z had already returned 200 twice. Other providers (ABS,
+ILO) answered normally throughout this session, so nothing here points to a
+network problem on this end.
+
+**Classification:**
+- UNICEF: `degraded` at cycle 766 (narrower single-check shape than the
+  prior eleven occurrences), resolved by cycle 767. Provider-side rate
+  limiting (HTTP 429), nothing to fix in our code.
+- ILO: `degraded` at cycle 767, single check (direct json HTTP 403),
+  resolved by cycle 768. No cause confirmed, consistent with ILO's long
+  history of transient single-cycle 403s on various check combinations
+  (see the open items list below); this specific "direct-json-only" shape
+  is not an exact match for any previously logged ILO flap and is being
+  logged as its own line for that reason.
+
+**History:**
+- UNICEF: new narrower shape as of cycle 766; twelfth overall occurrence of
+  the broader 429 pattern (prior: cycles 126, 178, 262, 305, 346, 430, 514,
+  598, 718, all resolved within one cycle).
+- ILO: new shape (direct-json-only 403) as of cycle 767; ILO has multiple
+  other distinct 403 flap shapes on record (gateway-metadata-only,
+  gateway-data-only, gateway-both, direct-path-basic, contract-only-403)
+  but none previously logged as direct-json-only specifically.
+
+**Recommended action:** none beyond watching. Both resolved within one
+cycle, matching the general pattern for both endpoints' known flakiness.
+
+**Could not determine:** whether ILO's direct-json-only shape has occurred
+before under a coarser label (e.g. folded into "direct-path 403 flap") in
+older history that has since aged out of the 48-hour window this run
+queried; treating it as new is the conservative reading.
+
+## 2026-09-27T00:44Z - cycle 766
+
+**Previous state source:** `claude/sleepy-dijkstra-undk42` (last_cycle_id
+763, 2026-09-26T18:42Z). `main` was still at cycle 751; that branch's PR had
+not merged, so this run adopted its `incidents.md` and `triage-state.json`
+as the base to avoid losing the cycle 752-763 history.
+
+**Changed:** UNICEF `healthy` -> `degraded` (direct json HTTP 429).
+
+**Cycle saw:** cycle 766 (2026-09-27T00:01:22Z), the current cycle, shows
+UNICEF `degraded`, `failing: direct json`. Only the direct json check
+failed (HTTP 429, 2 attempts, 359ms). Gateway metadata (617ms), gateway
+data (1037ms, 1 observation), direct metadata (277ms, HTTP 200), and direct
+data (247ms, 2 attempts, HTTP 200) all stayed healthy. All fourteen UNICEF
+contract assertions read `ok`. Cycles 763-765 show UNICEF fully healthy; no
+other endpoint changed status across 763-766. `/api/contracts` `changes` is
+empty; the only non-`ok` verdict anywhere is the long-standing STATSNZ
+`auth:listing` `capability_appeared` (open since cycle 60, unchanged).
+`stale` false, `gateway_up` true, `drift` empty.
+
+**Live recheck:** direct GET of UNICEF's pinned data query
+(`https://sdmx.data.unicef.org/ws/public/sdmxapi/rest/data/UNICEF,GLOBAL_DATAFLOW/ALB.CME_MRY0T4._T?firstNObservations=1`)
+with `Accept: application/vnd.sdmx.data+json;version=1.0.0`, twice: HTTP
+200 both times (0.50s, 0.29s). Disagrees with the cycle's HTTP 429; already
+recovered by the time of this recheck. Other providers (ECB direct
+metadata) answered normally in the same window, so this was not a
+network-side problem on this run's end.
+
+**Classification:** `degraded` (mixed, per `monitor/derive.py`; only one of
+five basic checks failing). Matches the standing UNICEF HTTP 429
+rate-limit pattern, provider-side, not a gateway bug.
+
+**History:** this is a new, narrower shape of the recurring UNICEF 429
+flap. All eleven prior documented occurrences (most recently cycle 718,
+2026-09-23T00:01:22Z) hit gateway data and both direct data and direct
+json together; this is the first time only direct json failed while
+gateway data and direct data both stayed healthy in the same cycle.
+
+**Recommended action:** watch the next cycle; the live recheck already
+shows recovery, consistent with every prior occurrence resolving within
+one cycle.
+
+**Could not determine:** why this occurrence hit only the json check
+instead of the usual three-check combination, since UNICEF's rate-limit
+behavior and window are not visible from outside.
+
+## 2026-09-26T18:42Z - cycle 763
+
+**Changed:** FBOS healthy -> `gateway_issue` -> healthy, already resolved by
+the time of this run.
+
+**Cycle saw:** Cycle 761 (2026-09-26T14:01:22Z): FBOS gateway metadata
+failed with the same empty `Error: ` body shape as the cycle 748 flap (2
+attempts, 33854ms). Gateway data stayed healthy (4284ms, 5105 observations),
+and all three direct checks (metadata, data, json) passed throughout. All
+fourteen FBOS contract assertions stayed `ok`. Cycle 762
+(2026-09-26T16:01:22Z) and the current cycle 763 both show FBOS fully
+healthy again. No other endpoint changed status across cycles 760-763.
+`/api/contracts` `changes` is empty; no assertion anywhere reads `broken` or
+`capability_appeared` beyond the long-standing STATSNZ `auth:listing`
+`capability_appeared` (open since cycle 60, unchanged). `stale` false,
+`gateway_up` true throughout, `drift` empty.
+
+**Live recheck:** tried the gateway host directly
+(`sdmx-mcp-gateway-production.up.railway.app/healthz`); still not in this
+environment's allowed network list, connection fails with no HTTP response
+(curl exit, no status code), same limitation as every prior run. No live
+recheck of the FBOS gateway path was possible from here, but the monitor's
+own subsequent cycles (762, 763) already show two consecutive healthy
+readings.
+
+**Classification:** `gateway_issue` (ours per `monitor/derive.py`), now
+resolved. Same empty-error-body shape as the cycle 748 FBOS flap and the
+long-running ABS pattern on the same code path
+(`GatewayError`/`next_step` in `monitor/checks_gateway.py` swallowing the
+error message). Not provider-side.
+
+**History:** second occurrence of this exact shape on FBOS. First was cycle
+748 (2026-09-25T12:01:22Z), resolved by cycle 749; that one was flagged as
+"watch for a second occurrence." This is that second occurrence, again
+resolved within one cycle. FBOS's only other prior incident was the cycle
+50 DNS resolution flap, a different shape. Not yet chronic (two occurrences
+in roughly 30 hours), but recurring on the same code path warrants a closer
+look next time it does not self-resolve.
+
+**Recommended action:** no action this run (already resolved, code-change
+scope). If a third occurrence appears, the empty-error-body message itself
+is worth fixing in `monitor/checks_gateway.py` so the underlying gateway
+error is visible instead of blank.
+
+**Could not determine:** what the actual underlying gateway error was,
+since the message body is empty and the gateway host is unreachable from
+this environment to inspect directly.
+
+## 2026-09-26T06:43Z - cycle 757
+
+**Changed:** two things, both already resolved by the time of this run.
+
+1. ILO `gateway_issue` (flagged as still open in the cycle 754 entry) ->
+   `healthy`.
+2. IMF healthy -> `gateway_issue` -> `healthy`, a new flap that started and
+   resolved entirely between runs.
+
+**Cycle saw:**
+- Cycle 754 (2026-09-26T00:01:22Z): ILO gateway metadata HTTP 403 on
+  `/dataflow/ILO/all/latest` and gateway data HTTP 403, both from the
+  provider; all three direct checks and every ILO contract assertion stayed
+  healthy/ok/ignored (already reported last run as still open).
+- Cycle 755 (2026-09-26T02:01:22Z): ILO fully healthy again. Confirmed
+  healthy through cycle 757 (three consecutive clean cycles).
+- Cycle 756 (2026-09-26T04:01:22Z): IMF gateway metadata failed: `tool call
+  list_dataflows timed out after 60.0s` (2 attempts). IMF gateway data and
+  the two direct checks (metadata, json; IMF has no separate direct-data
+  probe configured) stayed healthy.
+- Cycle 757: all twelve endpoints healthy, IMF included. No other endpoint
+  changed status across 754-757. `/api/contracts` `changes` is empty; the
+  only non-`ok` verdict anywhere is the long-standing STATSNZ `auth:listing`
+  `capability_appeared` (open since cycle 60, unchanged, not a new event).
+  `stale` false, `gateway_up` true throughout.
+
+**Live recheck:**
+- ILO: direct dataflow listing succeeds now (200), consistent with the
+  cycle 754 entry's live recheck. Gateway host itself
+  (`sdmx-mcp-gateway-production.up.railway.app`) remains outside this
+  environment's allowed network list, so the gateway path could not be
+  probed directly.
+- IMF: `curl` against `https://api.imf.org/external/sdmx/2.1/dataflow/IMF.STA/all/latest`
+  returned 200 in 0.6s, payload 394KB. No sign of provider slowness right
+  now; consistent with a one-off deadline trip rather than a provider
+  outage.
+
+**Classification:**
+- ILO: was `gateway_issue` (ours per `monitor/derive.py`), now resolved.
+  Second occurrence of this exact gateway-metadata+gateway-data-403
+  combination (first was cycle 384, resolved by cycle 385); this one also
+  resolved within one cycle, ~370 cycles after the first. No cause
+  confirmed for either occurrence.
+- IMF: `gateway_issue` while open (ours per `monitor/derive.py`, since the
+  direct paths were fine), now resolved. Shape resembles the recurring
+  ESTAT `list_dataflows` 60s-deadline pattern (our own call deadline
+  firing under load, not a provider fault) but this is the **first time
+  this specific shape has occurred on IMF**.
+
+**History:** ILO: new as of cycle 754, resolved by cycle 755, healthy for
+the three cycles since; matches the usual one-cycle resolution seen in
+prior ILO gateway-403 episodes. IMF: new as of cycle 756 only, resolved by
+cycle 757; no prior IMF `gateway_issue` timeout of this shape found in the
+run history carried in `triage-state.json`'s open items (IMF's only two
+prior flaps were the cycle 419 `provider_down` episode and the cycle 161
+`references:*` 401 flap, both unrelated).
+
+**Recommended action:** none beyond watching. Neither flap persisted past
+one cycle. If IMF's `list_dataflows` timeout recurs, it would suggest the
+same standing fix already flagged for ESTAT (raise the deadline, stream the
+listing, or cache the parsed result in `monitor/checks_gateway.py`) should
+also cover IMF, but that is a code-change-scope decision, not something
+this read-only routine should act on.
+
+**Could not determine:** whether the ILO 403s and the IMF timeout share a
+root cause (both cleared within the same three-cycle window) or are purely
+coincidental; the gateway's own logs are not reachable from here to check.
+
+## 2026-09-26T00:43Z - cycle 754
+
+**Changed:** ILO healthy -> `gateway_issue`.
+
+**Cycle saw:** cycle 754 (2026-09-26T00:01:22Z) gateway metadata failed
+with `HTTP 403 Forbidden for url
+https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` (2 attempts), gateway
+data failed with `probe status: error; HTTP 403 from provider` (2
+attempts). All three direct checks (metadata, data, json) stayed healthy
+and all twelve `references:*`/other ILO contract assertions stayed
+ok/ignored, matching their documented baseline. No other endpoint changed
+status across cycles 752-754; `/api/contracts` `changes` is empty; the
+only non-`ok` verdict anywhere is the long-standing STATSNZ `auth:listing`
+`capability_appeared` (open since cycle 60, unchanged). `stale` false,
+`gateway_up` true.
+
+**Live recheck:** direct `GET
+https://sdmx.ilo.org/rest/dataflow/ILO/all/latest` returns `200` right
+now, confirming direct access is fine, consistent with the monitor's own
+direct-path result. The gateway host
+(`sdmx-mcp-gateway-production.up.railway.app`) is not in this
+environment's allowed network list (`403`, connection refused before any
+HTTP response), so the gateway path itself could not be live-rechecked.
+Other providers (ECB, ABS) answered normally to sanity pings, ruling out a
+network-wide problem on this runner.
+
+**Classification:** `gateway_issue` (direct path OK, gateway path
+failing) -> ours, per `monitor/derive.py`. Both gateway checks hit the
+provider's `dataflow` listing path, which the gateway's `list_dataflows`
+tool builds as `/dataflow/{agency}/all/latest` (see `main_server.py:1313`
+and the equivalent construction exercised in
+`tests/unit/test_sdmx_client.py:144`). Since the direct call to the exact
+same URL succeeds, the 403 is specific to however the gateway makes the
+request (headers, auth, or rate treatment differ from the direct check).
+
+**History:** this exact combination (both gateway metadata and gateway
+data failing 403 together, direct fully healthy) was first seen at cycle
+384 (resolved by cycle 385) and has not recurred since, per the standing
+`open_items` note, through cycle 751 (confirmed by last run). This is the
+second occurrence of that specific shape, roughly 370 cycles later. It is
+distinct from the gateway-metadata-only 403 flap (three occurrences, most
+recently cycle 682) and the gateway-data-only 403 flap (four occurrences,
+most recently cycle 622), which each hit only one of the two checks.
+
+**Recommended action:** watch the next cycle before treating this as more
+than a repeat of the rare cycle-384 shape; if it persists past one cycle,
+it likely warrants inspecting the gateway's outbound request to ILO's
+`dataflow/ILO/all/latest` (headers/User-Agent/retry timing) against the
+direct check's request, since the provider accepts the identical URL from
+here.
+
+**Could not determine:** whether the gateway's failing request differs
+from the direct check in headers or timing, since the gateway host itself
+was not reachable from this session to inspect the actual outbound
+request.
 
 ## 2026-09-25T18:43Z - cycle 751
 
