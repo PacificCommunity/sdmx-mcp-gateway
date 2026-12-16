@@ -1,0 +1,25 @@
+# Keeps SPC's copy of the gateway in step with its source,
+# Baffelan/sdmx-mcp-gateway, which is where it is developed and what
+# Railway deploys. Uses GitHub's "sync fork" API with this repository's own
+# short-lived token, so no credential is stored. It cannot sync a change to
+# upstream's .github/workflows (the job token may not write workflow files);
+# the run then fails and the sync needs the "Sync fork" button once.
+name: Sync from upstream
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Merge Baffelan/sdmx-mcp-gateway main into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch=main
